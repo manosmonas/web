@@ -14,18 +14,24 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
     }
     function servicePoints(serviceId) {
-      return serviceId == 'manicura' ? 30
-        : serviceId == 'pedicura' ? 40
-        : serviceId == 'pestanas' ? 50
-        : serviceId == 'mechas' ? 90
-        : serviceId == 'alisado' ? 110 : -1;
+      return serviceId == 'manicura' ? 50
+        : serviceId == 'pedicura' ? 50
+        : serviceId == 'extensiones-pestanas' ? 50
+        : serviceId == 'pestanas-1x1' ? 30
+        : serviceId == 'peinados' ? 40
+        : serviceId == 'facial' ? 50
+        : serviceId == 'alisado-termoactivo' ? 100
+        : serviceId == 'alisado-organico' ? 200 : -1;
     }
     function serviceName(serviceId) {
       return serviceId == 'manicura' ? 'Manicura'
         : serviceId == 'pedicura' ? 'Pedicura'
-        : serviceId == 'pestanas' ? 'Pestañas'
-        : serviceId == 'mechas' ? 'Mechas'
-        : serviceId == 'alisado' ? 'Alisado' : '';
+        : serviceId == 'extensiones-pestanas' ? 'Extensiones de pestañas'
+        : serviceId == 'pestanas-1x1' ? 'Pestañas 1x1'
+        : serviceId == 'peinados' ? 'Peinados'
+        : serviceId == 'facial' ? 'Facial'
+        : serviceId == 'alisado-termoactivo' ? 'Alisado termoactivo'
+        : serviceId == 'alisado-organico' ? 'Alisado orgánico' : '';
     }
     function rewardPoints(rewardId) {
       return rewardId in ['manicura', 'pedicura'] ? 250
@@ -104,9 +110,9 @@ service cloud.firestore {
         && sameLimaDay(visit.createdAt)
         && noRedemptionSinceVisit(visit, cancellation.visitId)
         && cancellation.points == visit.points
-        && cancellation.points == servicePoints(visit.serviceId)
+        && visit.points is int && visit.points > 0
         && cancellation.createdAt == request.time
-        && resource.data.points >= cancellation.points
+        && resource.data.points - resource.data.get('reservedPoints', 0) >= cancellation.points
         && resource.data.visits >= 1
         && request.resource.data.points == resource.data.points - cancellation.points
         && request.resource.data.visits == resource.data.visits - 1;
@@ -228,18 +234,22 @@ service cloud.firestore {
           ? d.userId == '' && d.clientName.size() > 0 && d.clientName.size() <= 100 && d.clientPhone.matches('^[0-9+() -]{7,20}$')
           : d.userId.size() > 0 && exists(userPath(d.userId)) && d.clientPhone == '')
         && (d.staffId == 'm1' || d.staffId == 'm2')
-        && (d.get('service', '') == 'Uñas' || d.get('service', '') == serviceName('pestanas') || d.get('service', '') == 'Cabello')
+        && (d.get('service', '') == 'Uñas' || d.get('service', '') == 'Pestañas' || d.get('service', '') == 'Cabello')
         && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && d.start is int && d.end is int && d.start >= 900 && d.end <= 1320
+        && d.start is int && request.time < reservationMinute(d.date, d.start)
+        && d.end is int && d.start >= 900 && d.end <= 1320
         && d.end - d.start >= 15 && d.end - d.start <= 420
         && d.notes is string && d.notes.size() <= 500
         && d.status == 'confirmed'
         && d.rescheduleRequested is bool && d.updatedAt == request.time;
     }
-    function reservationEnded(booking) {
-      let date = booking.date.split('-');
+    function reservationMinute(day, minute) {
+      let date = day.split('-');
       let midnight = timestamp.date(int(date[0]), int(date[1]), int(date[2]));
-      return request.time >= midnight + duration.value(booking.end + 300, 'm');
+      return midnight + duration.value(minute + 300, 'm');
+    }
+    function reservationEnded(booking) {
+      return request.time >= reservationMinute(booking.date, booking.end);
     }
     function validReservationClose() {
       let next = request.resource.data;
@@ -251,6 +261,10 @@ service cloud.firestore {
         && next.closedBy == request.auth.uid
         && next.closedAt == request.time
         && next.updatedAt == request.time;
+    }
+    match /admins/{uid}/alerts/{id} {
+      allow get, list: if owns(uid) && isAdmin();
+      allow write: if false;
     }
     match /users/{uid}/reminders/{id} {
       allow get, list: if owns(uid);
@@ -281,31 +295,8 @@ service cloud.firestore {
     }
     match /redemptions/{id} {
       allow get, list: if signedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
-      allow create: if signedIn()
-        && request.resource.data.keys().hasAll(['userId','rewardId','status','createdAt'])
-        && request.resource.data.keys().hasOnly(['userId','rewardId','status','createdAt'])
-        && request.resource.data.userId == request.auth.uid
-        && rewardPoints(request.resource.data.rewardId) > 0
-        && request.resource.data.status == 'pending'
-        && request.resource.data.createdAt == request.time
-        && get(userPath(request.auth.uid)).data.points >= rewardPoints(request.resource.data.rewardId);
-      allow update: if isAdmin()
-        && resource.data.status == 'pending'
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['status','processedBy','processedAt'])
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasAll(['status','processedBy','processedAt'])
-        && request.resource.data.status in ['approved','rejected']
-        && request.resource.data.processedBy == request.auth.uid
-        && request.resource.data.processedAt == request.time
-        && (request.resource.data.status == 'rejected'
-          || (
-            get(userPath(resource.data.userId)).data.points >= rewardPoints(resource.data.rewardId)
-            && get(userPath(resource.data.userId)).data.lastEventId != id
-            && getAfter(userPath(resource.data.userId)).data.lastEventId == id
-            && getAfter(userPath(resource.data.userId)).data.lastEventType == 'redemption'
-          ));
-      allow delete: if false;
+      // Los canjes se procesan en transacciones de Cloud Functions.
+      allow create, update, delete: if false;
     }
   }
 }

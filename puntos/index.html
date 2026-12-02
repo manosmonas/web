@@ -297,19 +297,29 @@ window.MANOS_MONAS_VAPID_KEY = 'BKirLbBPhtOWzmr7YY3rn0cybamEJyBTvY-cv0OnykIecJ1Z
 if(typeof React==='undefined'||typeof ReactDOM==='undefined'||typeof firebase==='undefined'){window.monasBootError?.();return;}
 const e=React.createElement,{useState,useEffect,useRef}=React;
 const REWARDS=[{id:'manicura',name:'Manicura',points:250,emoji:'💅'},{id:'pedicura',name:'Pedicura',points:250,emoji:'🦶'},{id:'lifting',name:'Lifting de pestañas',points:200,emoji:'👁️'},{id:'laminado-cejas',name:'Laminado de cejas',points:200,emoji:'✨'},{id:'limpieza-facial',name:'Limpieza facial',points:300,emoji:'🧖‍♀️'},{id:'depilacion-hindu',name:'Depilación hindú',points:50,emoji:'🌸'},{id:'alisado',name:'Descuento 50% alisado orgánico',points:750,emoji:'💆‍♀️'}];
-const SERVICES=[{id:'manicura',name:'Manicura',points:30},{id:'pedicura',name:'Pedicura',points:40},{id:'pestanas',name:'Pestañas',points:50},{id:'mechas',name:'Mechas',points:90},{id:'alisado',name:'Alisado',points:110}];
+const SERVICES=[
+  {id:'manicura',name:'Manicura',points:50},
+  {id:'pedicura',name:'Pedicura',points:50},
+  {id:'extensiones-pestanas',name:'Extensiones de pestañas',points:50},
+  {id:'pestanas-1x1',name:'Pestañas 1x1',points:30},
+  {id:'peinados',name:'Peinados',points:40},
+  {id:'facial',name:'Facial',points:50},
+  {id:'alisado-termoactivo',name:'Alisado termoactivo',points:100},
+  {id:'alisado-organico',name:'Alisado orgánico',points:200}
+];
 const configured=!!(window.MANOS_MONAS_FIREBASE.apiKey&&window.MANOS_MONAS_FIREBASE.projectId);
 let auth=null,db=null;
 try{if(configured){firebase.initializeApp(window.MANOS_MONAS_FIREBASE);auth=firebase.auth();if(window.MANOS_MONAS_ENABLE_DATA===true)db=firebase.firestore();}}catch(ex){console.error(ex)}
 if(configured&&!new URLSearchParams(window.location.search).has('demo')&&(!auth||(window.MANOS_MONAS_ENABLE_DATA===true&&!db))){window.monasBootError?.();return;}
 const demoClient={uid:'demo',displayName:'Clienta de ejemplo',email:'demo@ejemplo.com',points:250,visits:3};
 const demoStartedAt=new Date();
-const demoVisits=[{id:'demo1',serviceName:'Manicura',points:30,redemptionCount:0,createdAt:{toDate:()=>demoStartedAt}}];
+const demoVisits=[{id:'demo1',serviceId:'manicura',serviceName:'Manicura',points:50,redemptionCount:0,createdAt:{toDate:()=>demoStartedAt}}];
 class ClubActionError extends Error {}
 function clubError(error,fallback='No pudimos completar la acción. Inténtalo de nuevo.'){
  if(error instanceof ClubActionError)return error.message;
  if(typeof error==='string')return error;
  const code=error?.code?.split('/').pop();
+ if(['functions/failed-precondition','functions/already-exists'].includes(error?.code))return error.message;
  if(code==='permission-denied')return 'Tu cuenta no tiene permiso para hacer esto.';
  if(['unavailable','network-request-failed','deadline-exceeded'].includes(code))return 'Revisa tu conexión e inténtalo de nuevo.';
  return fallback;
@@ -348,6 +358,7 @@ function voidBlockReason(visit,client,now=new Date()){
   }else if(client.lastEventType!=='visit'||client.lastEventId!==visit.id){
     return 'Esta atención anterior no tiene un registro que permita verificar si se usaron sus puntos.';
   }
+  if(client.points-(client.reservedPoints||0)<visit.points&&client.reservedPoints)return 'Estos puntos están reservados para un canje pendiente.';
   if(!(client.points>=visit.points&&client.visits>=1))return 'La clienta no tiene saldo o visitas suficientes para anular esta atención.';
   return '';
 }
@@ -384,6 +395,7 @@ function UnlockMoment({moment,onClose,onView}){
 }
 const reminderDateFormat=new Intl.DateTimeFormat('es-PE',{timeZone:'UTC',day:'numeric',month:'short'});
 function reminderCopy(message,today){
+ if(message.kind==='redemption')return {title:'Nueva solicitud de canje',body:message.clientName+' solicitó '+message.rewardName+'.'};
  if(message.kind==='points'){
   return {title:'¡Ganaste '+message.points+' puntos!'};
  }
@@ -391,7 +403,7 @@ function reminderCopy(message,today){
  const time=bookingTimeLabel(message.start).replace('a. m.','a.m.').replace('p. m.','p.m.');
  return {title:'¡Tienes una Cita Programada!',body:label+' '+time};
 }
-function ClientReminders({uid,demo}){
+function ClubNotifications({uid,demo,admin,demoRequests,clientName}){
  const [messages,setMessages]=useState(null),[loadFailed,setLoadFailed]=useState(false),[status,setStatus]=useState(''),[failed,setFailed]=useState(false);
  const [enabled,setEnabled]=useState(false),[working,setWorking]=useState('');
  const diagnostics=!demo&&new URLSearchParams(location.search).get('diagnostico')==='push';
@@ -414,10 +426,11 @@ function ClientReminders({uid,demo}){
  },[diagnostics,testStarted,receivedInBackground]);
  useEffect(()=>{
   if(demo||!uid||!db)return;
-  return db.collection('users').doc(uid).collection('reminders').orderBy('createdAt','desc').limit(20).onSnapshot(
+  const inbox=admin?db.collection('admins').doc(uid).collection('alerts'):db.collection('users').doc(uid).collection('reminders');
+  return inbox.orderBy('createdAt','desc').limit(20).onSnapshot(
    snapshot=>{setLoadFailed(false);setMessages(snapshot.docs.map(doc=>({id:doc.id,...doc.data()})))},
    ()=>setLoadFailed(true));
- },[uid,demo]);
+ },[uid,demo,admin]);
  useEffect(()=>{setEnabled(false);setStatus('');if(demo||!uid||!window.MANOS_MONAS_VAPID_KEY)return;try{setEnabled(localStorage.getItem('monas-push-uid')===uid&&window.Notification?.permission==='granted')}catch(_){}},[uid,demo]);
  async function activate(){
   if(working)return;setWorking('activate');setStatus('');setFailed(false);
@@ -481,7 +494,7 @@ function ClientReminders({uid,demo}){
  const canActivate=demo||Boolean(window.MANOS_MONAS_VAPID_KEY);
  const today=limaDayFormat.format(new Date());
  const history=demo
-  ?(enabled?[{id:'demo-points',kind:'points',points:30},
+  ?admin?demoRequests.slice(0,20).map(r=>({id:r.id,kind:'redemption',clientName,rewardName:REWARDS.find(item=>item.id===r.rewardId)?.name||'un servicio'})):(enabled?[{id:'demo-points',kind:'points',points:30},
    {id:'demo-two-hours',kind:'twoHours',date:today,start:1080},
    {id:'demo-morning',kind:'morning',date:today,start:1080}]:[])
   :messages;
@@ -495,7 +508,7 @@ function ClientReminders({uid,demo}){
      e('div',null,e('strong',null,title),body?e('small',null,body):null));
    })):e('p',{className:'tiny'},'Todavía no tienes avisos.')),
   canActivate?e('section',{className:'notificationPreferences','aria-labelledby':'notificationPreferencesTitle'},
-   e('h3',{id:'notificationPreferencesTitle'},'Recordatorios'),
+   e('h3',{id:'notificationPreferencesTitle'},admin?'Avisos de canje':'Recordatorios'),
    enabled?e('p',{className:'notificationEnabled'},'✓ Avisos activados en este dispositivo'):
     e('button',{type:'button',className:'button full',disabled:!!working,onClick:activate},working==='activate'?'Activando…':'Activar avisos en este dispositivo'),
    enabled?e('button',{type:'button',className:'button secondary full',disabled:!!working,onClick:testPush},working==='test'?'Enviando…':'Enviar aviso de prueba'):null,
@@ -593,6 +606,9 @@ function bookingTimeLabel(minute){
  const hour=Math.floor(minute/60);
  return (hour%12||12)+':'+String(minute%60).padStart(2,'0')+(hour<12?' a. m.':' p. m.');
 }
+function bookingStartAvailable(date,start,now){
+ return Date.parse(date+'T00:00:00-05:00')+start*60000>now;
+}
 function bookingHasEnded(booking,now){
  return now>=Date.parse(booking.date+'T00:00:00-05:00')+booking.end*60000;
 }
@@ -643,7 +659,7 @@ function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
  function reset(){if(closeTimer.current)window.clearTimeout(closeTimer.current);if(!slot||reduceMotion()){clearBooking();return}setClosing(true);closeTimer.current=window.setTimeout(()=>{closeTimer.current=null;clearBooking()},210)}
  function reopen(){if(closeTimer.current)window.clearTimeout(closeTimer.current);closeTimer.current=null;setClosing(false)}
  function editBooking(b){if(busy||bookingHasEnded(b,Date.now()))return;reopen();setEdit(b.id);setDate(b.date);setTime(clock(b.start));setSlot({date:b.date,start:b.start});setAnchor(b.date);setDuration(String(b.end-b.start));setStaff(b.staffId);setClient(b.userId||'');setGuestMode(!!b.guest);setGuestName(b.guest?b.clientName:'');setGuestPhone(b.guest?b.clientPhone||'':'');setService(services.includes(b.service)?b.service:'');setNotes(b.notes||'');setError('');setNotice('');window.scrollTo({top:0,behavior:'smooth'})}
- function pickSlot(day,start){if(busy)return;reopen();setSlot({date:day,start});setDate(day);setTime(clock(start));setStaff('');setClient(edit?client:'');setGuestMode(!!(edit&&bookings.find(b=>b.id===edit)?.guest));setService('');setCustomMinutes('');setSearch('');setError('');setNotice('')}
+ function pickSlot(day,start){if(busy)return;if(!bookingStartAvailable(day,start,Date.now())){setError('Ese horario ya pasó. Elige una hora futura.');return}reopen();setSlot({date:day,start});setDate(day);setTime(clock(start));setStaff('');setClient(edit?client:'');setGuestMode(!!(edit&&bookings.find(b=>b.id===edit)?.guest));setService('');setCustomMinutes('');setSearch('');setError('');setNotice('')}
  function bookingIdentity(b){return b.userId||('guest:'+String(b.clientPhone||'').replace(/\D/g,''))}
  function selectedIdentity(){return guestMode?'guest:'+guestPhone.replace(/\D/g,''):client}
  function staffFree(id,mins=15){return slot&&!conflict(bookings.filter(b=>b.status==='confirmed'&&b.date===slot.date),{userId:selectedIdentity(),staffId:id,start:slot.start,end:slot.start+mins},edit)&&slot.start+mins<=1320}
@@ -652,7 +668,8 @@ function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
  async function save(chosenMinutes){
   if(!admin||busy||closing||saving.current||!slot)return;
   const who=clients.find(c=>c.uid===client),start=slot.start,mins=Number(chosenMinutes),end=start+mins,phone=guestPhone.trim(),guestDigits=phone.replace(/\D/g,'');
-  if((guestMode?(!guestName.trim()||guestDigits.length<7):!who)||!staff||!services.includes(service)||date<today()||!Number.isInteger(start)||start<900||!Number.isInteger(mins)||mins<15||mins>420||end>1320){setError(guestMode?'Ingresa el nombre y un celular válido para la invitada.':'Selecciona clienta, especialista, servicio y una duración dentro de 3 a 10 pm.');return}
+  if(!bookingStartAvailable(date,start,Date.now())){setError('Ese horario ya pasó. Elige una hora futura.');return}
+  if((guestMode?(!guestName.trim()||guestDigits.length<7):!who)||!staff||!services.includes(service)||!Number.isInteger(start)||start<900||!Number.isInteger(mins)||mins<15||mins>420||end>1320){setError(guestMode?'Ingresa el nombre y un celular válido para la invitada.':'Selecciona clienta, especialista, servicio y una duración dentro de 3 a 10 pm.');return}
   saving.current=true;
   const identity=guestMode?'guest:'+guestDigits:who.uid;
   const next={userId:guestMode?'':who.uid,clientName:guestMode?guestName.trim():(who.displayName||'Clienta'),...(guestMode?{guest:true,clientPhone:phone}:{guest:false,clientPhone:''}),staffId:staff,service,date,start,end,notes:notes.trim(),status:'confirmed',rescheduleRequested:false};
@@ -671,6 +688,7 @@ function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
      const oldDate=previous?.data()?.date,oldRef=oldDate&&oldDate!==date?db.collection('reservationDays').doc(oldDate):null,oldDay=oldRef?await tx.get(oldRef):null;
      const slots=(day.exists?day.data().slots:[]).filter(x=>x.id!==ref.id);
      if(conflict(slots,{...next,userId:identity},ref.id))throw new ClubActionError('Este horario se cruza con otra cita de la especialista o de la clienta.');
+     if(!bookingStartAvailable(date,start,Date.now()))throw new ClubActionError('Ese horario ya pasó. Elige una hora futura.');
      if(oldRef)tx.set(oldRef,{slots:(oldDay.exists?oldDay.data().slots:[]).filter(x=>x.id!==ref.id)});
      tx.set(dayRef,{slots:[...slots,{id:ref.id,userId:identity,staffId:staff,start,end}]});
      const stamp=firebase.firestore.FieldValue.serverTimestamp();
@@ -786,11 +804,12 @@ function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
        const hourBookings=active.filter(x=>x.start<start+60&&x.end>start).sort((a,b)=>String(a.staffId).localeCompare(String(b.staffId))||a.start-b.start);
        const m1=hourBookings.some(x=>x.staffId==='m1');
        const m2=hourBookings.some(x=>x.staffId==='m2');
+       const elapsed=!bookingStartAvailable(day,start,bookingNow);
        const occupied=Object.keys(staffNames).every(id=>active.some(x=>x.id!==edit&&x.staffId===id&&x.start<start+15&&x.end>start));
        const selected=slot?.date===day&&slot?.start===start&&!closing;
        const paint=m1&&m2?' hourBookedBoth':m1?' hourBookedM1':m2?' hourBookedM2':'';
-       const description=hourBookings.length?hourBookings.map(b=>(staffNames[b.staffId]||'Especialista')+': '+(b.service||'Servicio')).join(' · '):'Libre';
-       return e('button',{key:start,type:'button',className:'calendarHourButton'+(selected?' hourSelected':'')+(occupied?' hourUnavailable':'')+paint,disabled:busy||occupied,'aria-pressed':selected,'aria-label':dateText(day)+' '+clock(start)+' · '+description+(occupied?' · sin disponibilidad al inicio':''),title:description,onClick:()=>pickSlot(day,start)},e('span',{className:'hourText'},(start/60-12)+':00 pm'),hourBookings.length?e('span',{className:'calendarServiceIcons'},...hourBookings.map(serviceIcon)):null,occupied?e('small',{className:'hourText'},'Ocupado'):null)
+       const description=hourBookings.length?hourBookings.map(b=>(staffNames[b.staffId]||'Especialista')+': '+(b.service||'Servicio')).join(' · '):elapsed?'Horario pasado':'Libre';
+       return e('button',{key:start,type:'button',className:'calendarHourButton'+(selected?' hourSelected':'')+(occupied||elapsed?' hourUnavailable':'')+paint,disabled:busy||occupied||elapsed,'aria-pressed':selected,'aria-label':dateText(day)+' '+clock(start)+' · '+description+(occupied?' · sin disponibilidad al inicio':''),title:description,onClick:()=>pickSlot(day,start)},e('span',{className:'hourText'},(start/60-12)+':00 pm'),hourBookings.length?e('span',{className:'calendarServiceIcons'},...hourBookings.map(serviceIcon)):null,elapsed||occupied?e('small',{className:'hourText'},elapsed?'Horario pasado':'Ocupado'):null)
       })
      ))),
      e('p',{className:'tiny calendarFoot'},'3:00 pm – 10:00 pm · Toca una hora para reservar.')),
@@ -862,7 +881,8 @@ const [unlockMoment,setUnlockMoment]=useState(null);
 
 const liveWrites=window.MANOS_MONAS_ENABLE_WRITES===true;
 const isDemo=!configured||new URLSearchParams(window.location.search).has('demo');
-useEffect(()=>{if(isDemo||!user||admin||!window.MANOS_MONAS_VAPID_KEY)return;let unsub;try{if(firebase.messaging.isSupported())unsub=firebase.messaging().onMessage(payload=>{try{if(localStorage.getItem('monas-push-uid')!==user.uid)return;const {title,body}=payload.notification||{};
+useEffect(()=>{if(isDemo||!user||!window.MANOS_MONAS_VAPID_KEY)return;let unsub;try{if(firebase.messaging.isSupported())unsub=firebase.messaging().onMessage(payload=>{try{if(localStorage.getItem('monas-push-uid')!==user.uid)return;const {title,body}=payload.notification||{};
+ if(payload.data?.kind==='redemption'){if(admin)setNotice([title,body].filter(Boolean).join(' '));return}
  if(payload.data?.kind==='appointment')setNotice([title,body].filter(Boolean).join(' '));
  else if(payload.data?.kind==='points')setNotice(title||'Ganaste puntos en Manos Monas Club.');
  else setNotice(body||'Tienes un recordatorio de tu cita en Club Monas.')}catch(_){}})}catch(_){}return()=>unsub?.()},[isDemo,user?.uid,admin]);
@@ -875,6 +895,7 @@ const visibleAdminVoids=isDemo?demoVoids:adminVoids;
 const visibleClientRequests=isDemo?demoRequestsState:clientRequests;
 const visibleAdminRequests=isDemo?demoRequestsState:adminRequests;
 const isAdmin=isDemo?demoRole==='jefa':admin;
+const pendingRedemptions=isAdmin?visibleAdminRequests.filter(r=>r.status==='pending').length:0;
 const [,refreshVoidDay]=useState(null);
 useEffect(()=>{
   if(!isAdmin||tab!=='admin')return;
@@ -898,17 +919,22 @@ useEffect(()=>{
   return()=>{window.clearTimeout(timer);document.removeEventListener('visibilitychange',refresh)};
 },[isAdmin,tab]);
 const birthday=useBirthday(isDemo?'demo':user?.uid,isDemo,isDemo?(demoEntered&&!isAdmin):!!user&&!isAdmin&&adminStatus!=='comprobando'&&!adminStatus.startsWith('error'));
-const clientList=isDemo?[demoClientState]:clients;
+const demoReserved=demoRequestsState.filter(row=>row.status==='pending').reduce((sum,row)=>sum+(REWARDS.find(r=>r.id===row.rewardId)?.points||0),0);
+const clientList=isDemo?[{...demoClientState,reservedPoints:demoReserved}]:clients;
 const activeClient=clientList.find(c=>c.uid===chosenClient)||clientList[0];
-const activeReward=REWARDS.filter(r=>(current?.points||0)<r.points).sort((a,b)=>a.points-b.points)[0];
+
 const pointsReady=isDemo||profileStatus==='listo';
 const bootPending=loading||(!isDemo&&user&&db&&adminStatus==='comprobando');
 useEffect(()=>{if(bootPending)return;const t=window.setTimeout(()=>window.monasBootReady?.(),0);return()=>window.clearTimeout(t)},[bootPending]);
 const balanceUID=isDemo?'demo':user?.uid;
 const actualBalance=pointsReady&&current&&Number.isFinite(current.points)?current.points:null;
 const ownRequests=visibleClientRequests.filter(x=>x.userId===(user?.uid||'demo'));
+const pendingRewards=ownRequests.filter(row=>row.status==='pending');
+const reservedPoints=Math.max(current?.reservedPoints||0,pendingRewards.reduce((sum,row)=>sum+(REWARDS.find(r=>r.id===row.rewardId)?.points||0),0));
+const availablePoints=Math.max(0,(current?.points||0)-reservedPoints);
+const activeReward=REWARDS.filter(r=>availablePoints<r.points&&!pendingRewards.some(row=>row.rewardId===r.id)).sort((a,b)=>a.points-b.points)[0];
 const approvedCount=ownRequests.filter(x=>x.status==='approved').length;
-const unlockedCount=pointsReady?REWARDS.filter(r=>(current?.points||0)>=r.points).length:null;
+const unlockedCount=pointsReady?REWARDS.filter(r=>availablePoints>=r.points&&!pendingRewards.some(row=>row.rewardId===r.id)).length:null;
 // El saldo visto se conserva por cuenta y navegador, solo después de mostrar la celebración.
 const [seenBalance,setSeenBalance]=useState(null),[profileFresh,setProfileFresh]=useState(false);
 const [pageVisible,setPageVisible]=useState(document.visibilityState!=='hidden');
@@ -1053,7 +1079,7 @@ async function voidVisit(record){
     const voidId='void-'+record.id;
     if(isDemo){
       if(demoVoids.some(v=>v.visitId===record.id))throw new ClubActionError('La atención ya fue anulada.');
-      const blocked=voidBlockReason(record,demoClientState);
+      const blocked=voidBlockReason(record,activeClient);
       if(blocked)throw new ClubActionError(blocked);
       setDemoVoids(rows=>[...rows,{id:voidId,visitId:record.id,userId:'demo',points:record.points,reason,staffId:'demo-jefa',createdAt:{toDate:()=>new Date()}}]);
       setDemoClientState(c=>({...c,points:c.points-record.points,visits:c.visits-1}));
@@ -1084,18 +1110,18 @@ async function requestReward(reward){
 if(!isDemo&&(!db||!user||!pointsReady))return showError('No pudimos cargar tu saldo. Vuelve a intentarlo.');
 setBusy(true);setError('');
 try{
-  if((current?.points||0)<reward.points)throw new ClubActionError('Puntos insuficientes.');
+  if(availablePoints<reward.points)throw new ClubActionError('Puntos insuficientes.');
   if(visibleClientRequests.some(r=>r.rewardId===reward.id&&r.status==='pending'))throw new ClubActionError('Ya solicitaste esta recompensa.');
   if(isDemo){
     setDemoRequestsState(rows=>[...rows,{id:'demo-'+Date.now(),userId:'demo',rewardId:reward.id,status:'pending',createdAt:{toDate:()=>new Date()}}]);
     setRewardToConfirm(null);
-    showNotice('Solicitud de canje simulada. Cambia a vista Jefa para aprobarla.');
+    showNotice('Solicitud simulada. Reservamos '+reward.points+' puntos. Cambia a vista Jefa para aprobarla o rechazarla.');
     return;
   }
-  const submitted=await db.collection('redemptions').add({userId:user.uid,rewardId:reward.id,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  const {data:submitted}=await firebase.app().functions('us-central1').httpsCallable('requestClubReward')({rewardId:reward.id});
   setClientRequests(rows=>rows.some(r=>r.id===submitted.id)?rows:[...rows,{id:submitted.id,userId:user.uid,rewardId:reward.id,status:'pending'}]);
   setRewardToConfirm(null);
-  showNotice('¡Solicitud enviada! Tu premio quedó pendiente de aprobación de la jefa. No se han descontado puntos todavía.');
+  showNotice('¡Solicitud Enviada! En las próximas horas una representante de Manos Monas se pondrá en contacto contigo para agendar tu sesión. Reservamos '+reward.points+' puntos. Se descontarán cuando confirmemos tu canje.');
 }catch(x){showError(x)}finally{setBusy(false)}
 }
 async function resolveReward(request,approve){
@@ -1113,43 +1139,28 @@ try{
     return;
   }
   if(!db||!isAdmin)throw new ClubActionError('Solo la jefa de salón puede procesar canjes.');
-  const redemptionRef=db.collection('redemptions').doc(request.id);
-  const userRef=db.collection('users').doc(request.userId);
-  await db.runTransaction(async t=>{
-    const redemption=await t.get(redemptionRef);
-    const client=await t.get(userRef);
-    if(!redemption.exists||redemption.data().status!=='pending')throw new ClubActionError('Canje ya procesado.');
-    if(!client.exists)throw new ClubActionError('Clienta no encontrada.');
-    const confirmed=REWARDS.find(r=>r.id===redemption.data().rewardId);
-    if(!confirmed)throw new ClubActionError('Recompensa desconocida.');
-    if(approve){
-      if((client.data().points||0)<confirmed.points)throw new ClubActionError('La clienta no tiene suficientes puntos.');
-      const balance=client.data();
-      t.update(userRef,{points:balance.points-confirmed.points,redemptionCount:(balance.redemptionCount??0)+1,lastEventId:redemptionRef.id,lastEventType:'redemption',updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
-    }
-    t.update(redemptionRef,{status:approve?'approved':'rejected',processedBy:user.uid,processedAt:firebase.firestore.FieldValue.serverTimestamp()});
-  });
+  await firebase.app().functions('us-central1').httpsCallable('resolveClubReward')({id:request.id,approve});
   showNotice(approve?'Canje aprobado: puntos descontados.':'Solicitud rechazada.');
 }catch(x){showError(x)}finally{setBusy(false)}
 }
 function button(label,click,variant='',disabled=false){return e('button',{className:'button '+variant,onClick:click,disabled:disabled||busy},label)}
 function rewardCard(r){
-  const actual=current?.points||0;
-  const visualPoints=celebration&&!celebration.complete?Math.min(actual,animatedPoints??actual):actual;
+  const actual=availablePoints;
+  const visualPoints=celebration&&!celebration.complete?Math.min(actual,Math.max(0,(animatedPoints??current?.points??0)-reservedPoints)):actual;
   const unlocked=pointsReady&&actual>=r.points&&visualPoints>=r.points;
   const pending=visibleClientRequests.some(x=>x.rewardId===r.id&&x.status==='pending'&&x.userId===(user?.uid||'demo'));
   const confirming=rewardToConfirm===r.id&&!pending&&unlocked;
-  return e('article',{id:'reward-'+r.id,className:'reward'+(!unlocked?' locked':pending?' pendingReward':' available')+(confirming?' confirming':'')+(unlocked&&celebration?.unlocked.includes(r.id)?' justUnlocked':''),key:r.id},
-    e('div',{className:'rewardArt'},e(RewardPhoto,{key:r.id,id:r.id,alt:r.name+' (imagen referencial)'}),!unlocked?e('span',{className:'rewardLock','aria-hidden':true},'🔒'):celebration?.unlocked.includes(r.id)?e('span',{className:'rewardLock unlockMark','aria-hidden':true},'✨'):null),
+  return e('article',{id:'reward-'+r.id,className:'reward'+(pending?' pendingReward':!unlocked?' locked':' available')+(confirming?' confirming':'')+(unlocked&&celebration?.unlocked.includes(r.id)?' justUnlocked':''),key:r.id},
+    e('div',{className:'rewardArt'},e(RewardPhoto,{key:r.id,id:r.id,alt:r.name+' (imagen referencial)'}),!pending&&!unlocked?e('span',{className:'rewardLock','aria-hidden':true},'🔒'):celebration?.unlocked.includes(r.id)?e('span',{className:'rewardLock unlockMark','aria-hidden':true},'✨'):null),
     e('h3',null,r.name),
     e('div',{className:'tiny'},r.points+' puntos'),
-    pointsReady?e('div',{className:'rewardGoal'},e('div',{className:'miniMeter','aria-hidden':true},e('span',{style:{width:Math.min(100,Math.max(0,visualPoints/r.points*100))+'%'}})),e('div',{className:'rewardGoalText'},unlocked?'¡Disponible!':'Te faltan '+Math.max(0,r.points-visualPoints).toLocaleString('es-PE')+' pts')):null,
-    button(pending?'⏳ Solicitud pendiente':unlocked?'Canjear':'🔒 Bloqueado',
+    pointsReady&&!pending?e('div',{className:'rewardGoal'},e('div',{className:'miniMeter','aria-hidden':true},e('span',{style:{width:Math.min(100,Math.max(0,visualPoints/r.points*100))+'%'}})),e('div',{className:'rewardGoalText'},unlocked?'¡Disponible!':'Te faltan '+Math.max(0,r.points-visualPoints).toLocaleString('es-PE')+' pts')):null,
+    button(pending?'⏳ Solicitud pendiente':unlocked?'Solicitar premio':'🔒 Bloqueado',
       ()=>{setRewardToConfirm(r.id);setError('');setNotice('')},
       'full',!unlocked||pending||(!isDemo&&(!db||!user||!pointsReady))),
-    pending?e('div',{className:'tiny',style:{marginTop:9}},'La jefa debe aprobar la solicitud.'):null,
+    pending?e('div',{className:'tiny',style:{marginTop:9}},'En espera de confirmación.'):null,
     confirming?e(ClubDialog,{id:'rewardConfirmTitle',title:'¿Solicitar '+r.name+'?',
-      description:'Se descontarán '+r.points+' puntos cuando la jefa apruebe el canje.',onDismiss:()=>setRewardToConfirm(null)},
+      description:'Reservaremos '+r.points+' puntos. Se descontarán cuando confirmemos tu canje.',onDismiss:()=>setRewardToConfirm(null)},
       error?e(ClubFeedback,{tone:'error',message:error}):null,
       e('div',{className:'toolbar'},
         button('Cancelar',()=>setRewardToConfirm(null),'secondary'),
@@ -1159,9 +1170,11 @@ function rewardCard(r){
 }
 function rewardsView(){
   const pts=pointsReady?(current?.points||0):0;
-  const shown=pointsReady?Math.max(0,animatedPoints??pts):0;
-  const achieved=celebration?.goalId?REWARDS.find(r=>r.id===celebration.goalId):null;
-  const goal=achieved||activeReward||REWARDS[REWARDS.length-1];
+  const totalShown=pointsReady?Math.max(0,animatedPoints??pts):0;
+  const shown=Math.max(0,totalShown-reservedPoints);
+  const achieved=!reservedPoints&&celebration?.goalId?REWARDS.find(r=>r.id===celebration.goalId):null;
+  const remainingRewards=REWARDS.filter(r=>!pendingRewards.some(row=>row.rewardId===r.id));
+  const goal=achieved||activeReward||remainingRewards[remainingRewards.length-1]||REWARDS[REWARDS.length-1];
   const allUnlocked=pointsReady&&!activeReward;
   const progress=pointsReady?Math.min(100,Math.max(0,shown/goal.points*100)):0;
   const pct=pointsReady?Math.min(100,Math.floor(shown/goal.points*100)):0;
@@ -1172,23 +1185,30 @@ function rewardsView(){
   return e(React.Fragment,null,
     e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Tus puntos, tus premios'),e('p',null,'Cada visita te acerca a tu próxima recompensa.'))),
     e('div',{className:'pointsCard'+(celebration?' pointsCelebrating':'')+(near?' goalNear':'')+(completed?' goalComplete':'')},
-      e('div',{className:'pointsRow'},e('div',null,e('div',{className:'eyebrow balanceEyebrow'},(current?.displayName||user?.displayName||'Clienta').trim().split(/\s+/)[0]+', has acumulado'),e('div',{className:'points'},pointsReady?shown.toLocaleString('es-PE'):'…',' ',e('span',null,'puntos'))),e('span',{className:'monasCoin coinBalance','aria-hidden':true},'M')),
+      e('div',{className:'pointsRow'},e('div',null,e('div',{className:'eyebrow balanceEyebrow'},(current?.displayName||user?.displayName||'Clienta').trim().split(/\s+/)[0]+', has acumulado'),e('div',{className:'points'},pointsReady?totalShown.toLocaleString('es-PE'):'…',' ',e('span',null,'puntos'))),e('span',{className:'monasCoin coinBalance','aria-hidden':true},'M')),
+      pointsReady?e('p',{className:'tiny'},availablePoints+' puntos disponibles · '+reservedPoints+' reservados'):null,
       celebration?e('div',{className:'pointsBurst mascotBurst',role:'status'},e('img',{src:'./images/monita-gioconda.webp',className:'mascotCelebrate',alt:'',width:99,height:170}),e('div',{className:'mascotMessage'},e('strong',null,(celebration.first?'':'+' )+celebration.gain+' puntos ✨'),e('span',null,celebration.first?'¡Estos son tus puntos acumulados!':celebration.name?(celebration.complete?'¡Desbloqueaste '+celebration.name+'!':'¡Estás a punto de desbloquear '+celebration.name+'!'):'¡Has recibido nuevos puntitos!')),e('div',{className:'sparkles','aria-hidden':true},[0,1,2,3,4,5].map(i=>e('i',{key:i,style:{'--i':i}},i%2?'✦':'★')))):null,
+      remainingRewards.length?e(React.Fragment,null,
       e('div',{className:'goalHeader'},e('div',{className:'goalThumb'},e(RewardPhoto,{key:goal.id,id:goal.id,alt:'',kind:'thumb',eager:true})),e('div',{className:'goalCopy'},e('div',{className:'eyebrow'},completed?'¡Meta alcanzada!':near?'¡Estás muy cerca!':'Tu próxima recompensa'),e('strong',null,goal.name),e('span',{className:'goalRemaining'},pointsReady?(completed?'¡Ya puedes solicitar tu premio!':'Te faltan '+remaining.toLocaleString('es-PE')+' puntos'):'Cargando tu progreso…')),e('span',{className:'goalPercent'},pointsReady?pct+'%':'…')),
       e('div',{className:'goalMeter'+(completed?' goalMeterFull':'')+(celebration&&!celebration.complete?' coinReceiving':''),role:'progressbar','aria-label':'Progreso hacia '+goal.name,'aria-valuemin':0,'aria-valuemax':goal.points,'aria-valuenow':Math.min(goal.points,shown),'aria-valuetext':pointsReady?pct+'% completado':'Cargando'},
         e('div',{className:'goalTrack'},e('div',{className:'goalFill',style:{width:progress+'%'}},e('div',{className:'goalSheen'}),progress>0?e('span',{className:'goalTip'}):null)),
         e('div',{className:'goalTicks','aria-hidden':true},[0,25,50,75,100].map(n=>e('span',{key:n,style:{left:n+'%'}},n===100?'★':n===0?'':'·'))),
         celebration?e('div',{className:'coinLane','aria-hidden':true,key:'deposit-'+celebration.from+'-'+celebration.to},Array.from({length:celebration.count},(_,i)=>{const land=Math.max(3,Math.min(97,(celebration.from+(celebration.to-celebration.from)*(i+1)/celebration.count)/goal.points*100))+'%';const style={'--i':i,'--start':(12+(i*23)%77)+'%','--land':land};return e(React.Fragment,{key:i},e('span',{className:'monasCoin incomingCoin',style},'M'),e('span',{className:'coinLandingSpark',style},'✦'))})):null
       ),
-      e('div',{className:'goalFooter'},completed?e('strong',null,'🎉 ¡Lo lograste!'):null,pointsReady?e('button',{className:'goalLink',onClick:goToPrize},completed?'Ver mi premio →':'Ver recompensa →'):null),
-      allUnlocked&&(!celebration||celebration.complete)?e('p',{className:'tiny goalAll'},'¡Tienes puntos suficientes para todos los premios! Elige tu favorito.'):null,
-      isDemo?e(React.Fragment,null,e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>setDemoClientState(c=>({...c,points:c.points+30}))},'Prueba: recibir +30 puntos'),activeReward?e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>setDemoClientState(c=>({...c,points:activeReward.points}))},'Prueba: desbloquear próximo premio'):null):null
+      e('div',{className:'goalFooter'},completed?e('strong',null,'🎉 ¡Lo lograste!'):null,pointsReady?e('button',{className:'goalLink',onClick:goToPrize},completed?'Ver mi premio →':'Ver recompensa →'):null)):e('p',{className:'tiny'},'Tus solicitudes están pendientes de confirmación.'),
+      allUnlocked&&!reservedPoints&&(!celebration||celebration.complete)?e('p',{className:'tiny goalAll'},'¡Tienes puntos suficientes para todos los premios! Elige tu favorito.'):null,
+      isDemo?e(React.Fragment,null,e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>setDemoClientState(c=>({...c,points:c.points+30}))},'Prueba: recibir +30 puntos'),activeReward?e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>setDemoClientState(c=>({...c,points:reservedPoints+activeReward.points}))},'Prueba: desbloquear próximo premio'):null):null
     ),
     e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Elige tu recompensa'),e('p',null,'Los premios se desbloquean con tus puntos.'))),
     e('div',{className:'grid'},REWARDS.map(rewardCard)),e('p',{className:'rewardPhotoNote'},'Imágenes referenciales de los servicios.'),
     e('div',{className:'sectionTitle'},e('h2',null,'Tu actividad')),
     e('div',{className:'panel activityPanel'},
-      (activityExpanded?visibleVisits:visibleVisits.slice(0,2)).map(v=>{const cancelled=visibleClientVoids.find(c=>c.visitId===v.id);return e('div',{className:'listEntry',key:v.id},e('div',null,e('strong',null,v.serviceName),e('div',{className:'tiny'},ts(v.createdAt)),cancelled?e('div',{className:'tiny'},'Anulada: '+cancelled.reason):null),e('strong',{style:{color:cancelled?'#927887':'#a54475'}},cancelled?'Anulada':'+'+v.points+' pts'))}),
+      (activityExpanded?visibleVisits:visibleVisits.slice(0,2)).map(v=>{const cancelled=visibleClientVoids.find(c=>c.visitId===v.id);return e('div',{className:'listEntry',key:v.id},e('div',null,
+        e('strong',null,cancelled?v.serviceName:'Te realizaste '+({alisado:'un ','alisado-termoactivo':'un ','alisado-organico':'un ',facial:'un ',manicura:'una ',pedicura:'una '}[v.serviceId]||'')+v.serviceName+'.'),
+        cancelled?null:e('div',{style:{color:'#a54475'}},e('strong',null,'¡Ganaste '+v.points+' puntos!')),
+        e('div',{className:'tiny'},ts(v.createdAt)),
+        cancelled?e('div',{className:'tiny'},'Anulada: '+cancelled.reason):null),
+        cancelled?e('strong',{style:{color:'#927887'}},'Anulada'):null)}),
       !visibleVisits.length?e('div',{className:'empty'},'Aún no registramos servicios. Después de tu primera atención aparecerán aquí.'):null,
       visibleVisits.length>2?e('button',{type:'button',className:'activityMore','aria-expanded':activityExpanded,onClick:()=>setActivityExpanded(v=>!v)},activityExpanded?'Ver menos':'Ver más',e('span',{'aria-hidden':true},activityExpanded?'⌃':'⌄')):null)
   );
@@ -1279,21 +1299,21 @@ function navButton(id,label,icon){
       gift&&selected?e('span',{className:'giftSparkBurst',key:'spark-'+giftTap,'aria-hidden':true},[0,1,2,3,4,5].map(n=>e('i',{key:n,style:{'--n':n}},n%2?'✧':'✦'))):null),label);
 }
 if(bootPending)return null;
-return e('div',{className:'page'},e('div',{className:'shell'},e('header',{className:'top'},e('div',{className:'brand'},e('div',{className:'mark'},e('img',{src:'../assets/img/logo.png',alt:'Logo de Manos Monas',loading:'eager'})),e('div',null,e('h2',null,'MANOS MONAS'),e('div',{className:'eyebrow'},'HOME STUDIO'),e('div',{className:'caption'},'Club de recompensas'))),e('div',{className:'toolbar',style:{alignItems:'center',justifyContent:'flex-end'}},(user||isDemo&&demoEntered)?e('button',{className:'headerAccount',onClick:()=>{setTab('perfil');setNotice('');setError('')},'aria-label':'Abrir mi perfil'},avatar(38)):null,isAdmin?e('span',{className:'chip'},isDemo?'◉ Demo':'✦ Jefa de salón'):
- (isDemo?demoEntered:!!user)?e('button',{ref:notificationTrigger,type:'button',className:'notificationTrigger','aria-label':'Notificaciones','aria-haspopup':'dialog','aria-expanded':notificationsOpen,onClick:()=>setNotificationsOpen(true)},
+return e('div',{className:'page'},e('div',{className:'shell'},e('header',{className:'top'},e('div',{className:'brand'},e('div',{className:'mark'},e('img',{src:'../assets/img/logo.png',alt:'Logo de Manos Monas',loading:'eager'})),e('div',null,e('h2',null,'MANOS MONAS'),e('div',{className:'eyebrow'},'HOME STUDIO'),e('div',{className:'caption'},'Club de recompensas'))),e('div',{className:'toolbar',style:{alignItems:'center',justifyContent:'flex-end'}},(user||isDemo&&demoEntered)?e('button',{className:'headerAccount',onClick:()=>{setTab('perfil');setNotice('');setError('')},'aria-label':'Abrir mi perfil'},avatar(38)):null,isAdmin?e('span',{className:'chip'},isDemo?'◉ Demo':'✦ Jefa de salón'):null,
+ (isDemo?demoEntered:!!user)?e('button',{ref:notificationTrigger,type:'button',className:'notificationTrigger','aria-label':pendingRedemptions?'Notificaciones, '+pendingRedemptions+' canjes pendientes':'Notificaciones','aria-haspopup':'dialog','aria-expanded':notificationsOpen,onClick:()=>setNotificationsOpen(true)},
   e('svg',{viewBox:'0 0 24 24',width:20,height:20,fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
    e('path',{d:'M18 8a6 6 0 0 0-12 0c0 6-2 7-2 8h16c0-1-2-2-2-8M10 20a2 2 0 0 0 4 0'})),
-  e('span',null,'Notificaciones')):null)),
+  e('span',null,'Notificaciones'),pendingRedemptions?e('strong',{'aria-hidden':true},pendingRedemptions):null):null)),
 isDemo&&demoEntered?e('div',{className:'notice'},'Modo demostración · Ingreso simulado con '+demoProvider+'. Los cambios son simulados y no modifican tu cuenta real. ',e('button',{onClick:()=>{setDemoRole(demoRole==='jefa'?'clienta':'jefa');setTab('recompensas');setNotice('')}},'Cambiar vista: '+(demoRole==='jefa'?'Clienta':'Jefa')+' →'),' ',e('button',{onClick:()=>{setDemoEntered(false);setDemoRole('clienta');setNotice('')}},'Salir de demo')):null,
 (!isDemo&&!user)||(isDemo&&!demoEntered)?e('div',{className:'panel login'},e('img',{className:'loginBrand',src:'../assets/img/logo.png',alt:'Manos Monas Home Studio'}),e('h1',null,'Bienvenida al Club Monas'),e('p',null,'Ingresa con tu cuenta de Google (Gmail) o Facebook para consultar tus puntos y desbloquear recompensas.'),e('div',{className:'stack',style:{maxWidth:310,margin:'25px auto'}},e('button',{className:'button full',type:'button',onClick:()=>login('google')},'✉ Continuar con Google'),e('button',{className:'button secondary full',type:'button',onClick:()=>login('facebook')},'ⓕ Continuar con Facebook')),isDemo?e('div',{className:'notice'},'Modo demostración: los botones solo abren una clienta ficticia. Para usar tu cuenta real, abre el enlace sin ?demo=1.'):null,error?e(ClubFeedback,{tone:'error',title:'Inicio de sesión',message:error,onDismiss:()=>setError('')}):null):e(React.Fragment,null,
-isAdmin?e('section',{className:'hero adminHero'},e('div',null,e('small',null,'Agenda del salón'),e('h1',null,'Gestiona Manos Monas Club'),e('p',null,'Revisa reservas, clientas y recompensas desde un solo lugar.'))):tab==='recompensas'?e(ClientPromoSwiper,{onExplore:()=>setTab('recompensas')}):null,
+!isAdmin&&tab==='recompensas'?e(ClientPromoSwiper,{onExplore:()=>setTab('recompensas')}):null,
 error&&!voidTarget&&!rewardToConfirm?e(ClubFeedback,{tone:'error',title:'Revisa la operación',message:error,floating:true,onDismiss:()=>setError('')}):null,
 notice?e(ClubFeedback,{tone:'success',message:notice,floating:true,onDismiss:()=>setNotice('')}):null,
 e('main',{className:'tabEntrance',key:tab},tab==='recompensas'?rewardsView():tab==='perfil'?profileView():tab==='reservas'?e(BookingPanel,{key:(isDemo?'demo':user?.uid)+'-'+isAdmin,admin:isAdmin,demo:isDemo,uid:user?.uid,clients:clientList,demoRows:demoReservations,setDemoRows:setDemoReservations}):isAdmin&&tab==='admin'?adminView():null),
 e('nav',{className:'nav','aria-label':'Navegación'},isAdmin?navButton('admin','Jefa','⚙️'):null,navButton('recompensas','Recompensas','🎁'),navButton('reservas','Reservas','🗓️'),navButton('perfil','Perfil',''))),
-notificationsOpen&&!isAdmin&&(isDemo?demoEntered:!!user)?e(ClubDialog,{id:'club-notifications-title',title:'Notificaciones',variant:'notificationDialog',onDismiss:dismissNotifications},
+notificationsOpen&&(isDemo?demoEntered:!!user)?e(ClubDialog,{id:'club-notifications-title',title:'Notificaciones',variant:'notificationDialog',onDismiss:dismissNotifications},
  e('button',{type:'button',className:'notificationDialogClose','aria-label':'Cerrar notificaciones',onClick:dismissNotifications,autoFocus:true},'×'),
- e(ClientReminders,{key:isDemo?'demo':user.uid,uid:user?.uid,demo:isDemo})):null,
+ e(ClubNotifications,{key:(user?.uid||'demo')+'-'+isAdmin,uid:user?.uid,demo:isDemo,admin:isAdmin,demoRequests:demoRequestsState,clientName:demoClientState.displayName})):null,
 birthday.prompt&&!isAdmin&&!notificationsOpen?e(BirthdayInvite,{birthday}):null,
 visibleUnlock&&!birthday.prompt?e(UnlockMoment,{key:visibleUnlock.uid,moment:visibleUnlock,onClose:()=>setUnlockMoment(null),onView:viewUnlocked}):null,
 e('div',{className:'footer'},'Hecho con ♡ para Manos Monas Home Studio · San Juan de Lurigancho')));

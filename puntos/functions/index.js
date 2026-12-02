@@ -75,7 +75,7 @@ function appointmentMessage(start){
  const hour=Math.floor(start/60),minutes=String(start%60).padStart(2,'0');
  return {title:'¡Tienes una Cita Programada!',body:'Hoy '+(hour%12||12)+':'+minutes+' '+(hour<12?'a.m.':'p.m.')};
 }
-async function sendClubNotification(uid,id,kind,notification,tab,isCurrent){
+async function sendClubNotification(uid,id,kind,notification,tab,isCurrent,retryFailures=false){
  const devices=await db.collection('clubPushDevices').where('uid','==',uid).get();
  for(const device of devices.docs){
   const [current,registration]=await Promise.all([isCurrent(),device.ref.get()]);
@@ -88,6 +88,7 @@ async function sendClubNotification(uid,id,kind,notification,tab,isCurrent){
   }catch(error){
    if(!['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(error.code)){
     console.error('Push delivery failed',error.code||'unknown');
+    if(retryFailures)throw error;
     continue;
    }
    await db.runTransaction(async tx=>{
@@ -143,4 +144,117 @@ exports.bookingReminders=onSchedule({region,schedule:'* 8,13-19 * * *',timeZone:
    return f?.status==='confirmed'&&f.date===date&&f.start===b.start&&f.userId===b.userId;
   });
  }
+});
+
+const rewardCosts = new Map([
+  ['manicura', 250], ['pedicura', 250], ['lifting', 200], ['laminado-cejas', 200],
+  ['limpieza-facial', 300], ['depilacion-hindu', 50], ['alisado', 750]
+]);
+
+function redemptionCost(rewardId) {
+  const cost = rewardCosts.get(rewardId);
+  if (!cost) throw new HttpsError('failed-precondition', 'Recompensa desconocida.');
+  return cost;
+}
+
+async function pendingRewards(tx, uid) {
+  const query = db.collection('redemptions').where('userId', '==', uid).where('status', '==', 'pending');
+  const snapshot = await tx.get(query);
+  return snapshot.docs.map(doc => doc.data().rewardId);
+}
+
+exports.requestClubReward = onCall({region}, async req => {
+  const uid = req.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Inicia sesión.');
+  const rewardId = req.data?.rewardId;
+  const cost = redemptionCost(rewardId);
+  const clientRef = db.collection('users').doc(uid);
+  const redemption = db.collection('redemptions').doc();
+  await db.runTransaction(async tx => {
+    const client = await tx.get(clientRef);
+    if (!client.exists) throw new HttpsError('failed-precondition', 'No encontramos tu saldo.');
+    const pending = await pendingRewards(tx, uid);
+    if (pending.includes(rewardId)) throw new HttpsError('already-exists', 'Ya solicitaste esta recompensa.');
+    const reserved = pending.reduce((sum, id) => sum + redemptionCost(id), 0);
+    if (client.data().points - reserved < cost) {
+      throw new HttpsError('failed-precondition', 'Los puntos disponibles no alcanzan para este premio.');
+    }
+    tx.update(clientRef, {reservedPoints: reserved + cost});
+    tx.create(redemption, {userId: uid, rewardId, status: 'pending', createdAt: FieldValue.serverTimestamp()});
+  });
+  return {id: redemption.id};
+});
+
+exports.resolveClubReward = onCall({region}, async req => {
+  const uid = req.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Inicia sesión.');
+  const {id, approve} = req.data || {};
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id) || typeof approve !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'Solicitud inválida.');
+  }
+  const redemption = db.collection('redemptions').doc(id);
+  await db.runTransaction(async tx => {
+    const admin = await tx.get(db.collection('admins').doc(uid));
+    if (admin.data()?.enabled !== true) throw new HttpsError('permission-denied', 'Acceso restringido.');
+    const record = (await tx.get(redemption)).data();
+    if (record?.status !== 'pending') throw new HttpsError('failed-precondition', 'Canje ya procesado.');
+    const clientRef = db.collection('users').doc(record.userId);
+    const client = (await tx.get(clientRef)).data();
+    if (!client) throw new HttpsError('failed-precondition', 'Clienta no encontrada.');
+    const cost = redemptionCost(record.rewardId);
+    const pending = await pendingRewards(tx, record.userId);
+    const reserved = pending.reduce((sum, rewardId) => sum + redemptionCost(rewardId), 0);
+    const balance = {reservedPoints: reserved - cost};
+    if (approve) {
+      if (client.points < cost) throw new HttpsError('failed-precondition', 'La clienta no tiene suficientes puntos.');
+      Object.assign(balance, {points: client.points - cost, redemptionCount: (client.redemptionCount || 0) + 1,
+        updatedAt: FieldValue.serverTimestamp(), lastEventId: id, lastEventType: 'redemption'});
+    }
+    tx.update(clientRef, balance);
+    tx.update(redemption, {status: approve ? 'approved' : 'rejected', processedBy: uid, processedAt: FieldValue.serverTimestamp()});
+  });
+  return {ok: true};
+});
+
+const rewardNames = new Map([
+  ['manicura', 'Manicura'], ['pedicura', 'Pedicura'], ['lifting', 'Lifting de pestañas'],
+  ['laminado-cejas', 'Laminado de cejas'], ['limpieza-facial', 'Limpieza facial'],
+  ['depilacion-hindu', 'Depilación hindú'], ['alisado', 'Descuento 50% alisado orgánico']
+]);
+
+exports.redemptionRequestedAlerts = onDocumentCreated({
+  document: 'redemptions/{requestId}', region: 'southamerica-west1', retry: true
+}, async event => {
+  const request = event.data?.data();
+  if (request?.status !== 'pending' || !rewardNames.has(request.rewardId)) return;
+  const [admins, client] = await Promise.all([
+    db.collection('admins').where('enabled', '==', true).get(),
+    db.collection('users').doc(request.userId).get()
+  ]);
+  const alert = {
+    kind: 'redemption', requestId: event.params.requestId,
+    clientName: client.data()?.displayName?.trim() || 'Una clienta',
+    rewardName: rewardNames.get(request.rewardId), createdAt: request.createdAt
+  };
+  for (const admin of admins.docs) {
+    const ref = admin.ref.collection('alerts').doc(event.params.requestId);
+    await db.runTransaction(async tx => {
+      if (!(await tx.get(ref)).exists) tx.create(ref, alert);
+    });
+  }
+});
+
+exports.adminRedemptionPush = onDocumentCreated({
+  document: 'admins/{uid}/alerts/{requestId}', region: 'southamerica-west1', retry: true
+}, async event => {
+  const alert = event.data?.data();
+  if (alert?.kind !== 'redemption') return;
+  const {uid, requestId} = event.params;
+  const notification = {title: 'Nueva solicitud de canje', body: alert.clientName + ' solicitó ' + alert.rewardName + '.'};
+  await sendClubNotification(uid, 'redemption-' + requestId, 'redemption', notification, 'admin', async () => {
+    const [admin, request] = await Promise.all([
+      db.collection('admins').doc(uid).get(), db.collection('redemptions').doc(requestId).get()
+    ]);
+    return admin.data()?.enabled === true && request.data()?.status === 'pending';
+  }, true);
 });
