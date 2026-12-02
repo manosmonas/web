@@ -1388,7 +1388,7 @@ function adminView(){
         e('div',{className:'form'},
           activeClient?e('div',{className:'attendanceClientSummary'},
             activeClient.photoURL?e('img',{className:'attendanceClientPhoto',src:activeClient.photoURL,alt:'Foto de '+(activeClient.displayName||'la clienta'),referrerPolicy:'no-referrer',onError:event=>{event.currentTarget.style.display='none'}}):null,
-            e('div',{className:'attendanceClientName'},(activeClient.displayName||'Clienta').trim().split(/\\s+/).slice(0,2).map(name=>name.charAt(0).toLocaleUpperCase('es-PE')+name.slice(1).toLocaleLowerCase('es-PE')).join(' ')),
+            e('div',{className:'attendanceClientName'},(activeClient.displayName||'Clienta').trim().split(/\s+/).slice(0,2).map(name=>name.charAt(0).toLocaleUpperCase('es-PE')+name.slice(1).toLocaleLowerCase('es-PE')).join(' ')),
             e('div',{className:'attendanceClientBalance'},'Saldo: '+(activeClient.points||0)+' puntos'),
             e('div',{className:'attendanceClientVisits'},'Visitas registradas: '+(activeClient.visits||0))
           ):null,
