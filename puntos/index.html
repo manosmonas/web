@@ -1372,10 +1372,10 @@ function adminView(){
       e('div',{className:'panel'},e('h3',null,'Registrar atención'),
         e('div',{className:'attendanceLookupActions'},
           e('button',{type:'button',className:'button full scanQrButton',onClick:()=>{setPhoneLookupOpen(false);setPhoneLookup('');setChosenClient('');setVoidTarget(null);setTab('qr')}},e('svg',{viewBox:'0 0 24 24',width:20,height:20,fill:'currentColor','aria-hidden':true},e('path',{d:'M3 3h7v7H3V3zm2 2v3h3V5H5zm9-2h7v7h-7V3zm2 2v3h3V5h-3zM3 14h7v7H3v-7zm2 2v3h3v-3H5zm9-2h3v3h-3v-3zm4 0h3v3h-3v-3zm-4 4h3v3h-3v-3zm4 0h3v3h-3v-3z'})),e('span',null,'Escanear QR')),
-          button(phoneLookupOpen?'Cerrar ingreso':'Ingresar celular',()=>{if(phoneLookupOpen){setPhoneLookupOpen(false);setPhoneLookup('')}else{setPhoneLookupOpen(true);setPhoneLookup('');setChosenClient('');setVoidTarget(null)}},'secondary full')
+          button('Ingresar celular',()=>document.getElementById('attendance-phone-search')?.focus(),'secondary full')
         ),
-        phoneLookupOpen?e('div',{className:'phoneLookup'},
-          e('label',null,'Número de celular',e('input',{type:'tel',inputMode:'numeric',autoComplete:'tel',placeholder:'Ingresa el número',maxLength:16,value:phoneLookup,onChange:event=>{
+        e('div',{className:'phoneLookup'},
+          e('label',null,'Número de celular',e('input',{type:'tel',inputMode:'numeric',autoComplete:'tel',id:'attendance-phone-search',placeholder:'Ingresa el número',maxLength:16,value:phoneLookup,onChange:event=>{
             const value=event.target.value;
             const digits=value.replace(/\D/g,'');
             const normalized=digits.length===9&&digits.startsWith('9')?'51'+digits:digits.length===11&&digits.startsWith('51')?digits:'';
@@ -1383,7 +1383,7 @@ function adminView(){
             setPhoneLookup(value);setVoidTarget(null);setChosenClient(matches.length===1?matches[0].uid:'');
           }})),
           lookupPhone?phoneMatches.length===1?e('p',{className:'notice',role:'status',style:{margin:'0'}},'Clienta identificada: '+(phoneMatches[0].displayName||'Clienta')+'.'):phoneMatches.length>1?e('div',{className:'phoneLookupMatches',role:'status'},e('p',{className:'tiny'},'Varias clientas comparten este número. Selecciona la correcta.'),phoneMatches.map(c=>e('button',{type:'button',className:'choice',key:c.uid,onClick:()=>{setChosenClient(c.uid);setVoidTarget(null)}},(c.displayName||'Clienta')+' · '+c.phone))):e('p',{className:'tiny',role:'status'},'No encontramos una clienta con ese celular. Revisa el número o usa el QR.'):null
-        ):null,
+        ,
         e('div',{className:'form'},
           activeClient?e('div',{className:'attendanceClientSummary'},
             activeClient.photoURL?e('img',{className:'attendanceClientPhoto',src:activeClient.photoURL,alt:'Foto de '+(activeClient.displayName||'la clienta'),referrerPolicy:'no-referrer',onError:event=>{event.currentTarget.style.display='none'}}):null,
