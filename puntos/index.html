@@ -1343,7 +1343,7 @@ function adminView(){
     e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Panel de la jefa'),e('p',null,'Servicios, puntos y solicitudes.'))),
     e('div',{className:'adminGrid'},
       e('div',{className:'panel'},e('h3',null,'Registrar atención'),
-        button('Escanear QR',()=>setTab('qr'),'secondary'),
+
         e('div',{className:'form'},
           e('label',null,'Clienta',
             e('select',{value:chosenClient||activeClient?.uid||'',onChange:x=>{setChosenClient(x.target.value);setVoidTarget(null)}},
