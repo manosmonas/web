@@ -246,6 +246,9 @@
 .notificationDialog .notificationEnabled{color:#685124;font-size:13px;font-weight:700}
 .notificationPreferences .clubFeedback{margin:0}
 @media(max-width:520px){.notificationTrigger{padding:0}.notificationTrigger span{display:none}}
+.qrCard{text-align:center}.qrCard img{border-radius:10px}.qrMenuIcon{color:#8b365f}
+@keyframes qrSelect{0%{transform:scale(.8) rotate(-9deg)}60%{transform:scale(1.15) rotate(4deg)}100%{transform:none}}
+@media(prefers-reduced-motion:no-preference){.nav button.active .qrMenuIcon{animation:qrSelect .45s ease-out both}}
 </style>
 <link rel="preload" as="image" href="./images/mona-loader.webp">
 <link rel="manifest" href="./manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"></head><body>
@@ -629,10 +632,10 @@ function loadQrLibrary(name,url,integrity){
  }
  return qrLibraries.get(name);
 }
-function MemberQr({uid,name}){
+function MemberQr({uid,name,inline=false}){
  const [open,setOpen]=useState(false),[image,setImage]=useState(''),[error,setError]=useState(false);
  useEffect(()=>{
-  if(!open)return;
+  if(!open&&!inline)return;
   let active=true;
   setImage('');setError(false);
   loadQrLibrary('qrcode','https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js','sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k').then(make=>{
@@ -641,19 +644,20 @@ function MemberQr({uid,name}){
    if(active)setImage(code.createDataURL(8,32));
   }).catch(()=>{if(active)setError(true)});
   return ()=>{active=false};
- },[open,uid]);
+ },[open,inline,uid]);
+ const qrImage=image?e('img',{src:image,alt:'Código QR de mi ficha',style:{width:280,maxWidth:'100%',display:'block',margin:'auto',imageRendering:'pixelated'}}):e('p',{role:'status'},error?'No se pudo cargar tu QR. Vuelve a abrir Mi QR.':'Generando tu QR…');
+ if(inline)return e('section',{className:'panel qrCard'},e('h2',null,'Mi QR'),e('p',null,name),qrImage);
  return e(React.Fragment,null,
   e('button',{type:'button',className:'button secondary',onClick:()=>setOpen(true)},'Mi QR'),
   open?e(ClubDialog,{id:'memberQrTitle',title:'Mi QR',description:name,onDismiss:()=>setOpen(false)},
-   image?e('img',{src:image,alt:'Código QR de mi ficha',style:{width:280,maxWidth:'100%',display:'block',margin:'auto',imageRendering:'pixelated'}}):e('p',{role:'status'},error?'No se pudo cargar tu QR. Cierra y vuelve a intentar.':'Generando tu QR…'),
+   qrImage,
    e('button',{className:'button secondary',onClick:()=>setOpen(false)},'Cerrar')):null);
 }
-function ScanMemberQr({clients,onMatch}){
- const [open,setOpen]=useState(false),[message,setMessage]=useState('');
+function ScanMemberQr({clients,onMatch,onClose}){
+ const [message,setMessage]=useState('Apunta al QR de la clienta.');
  const video=useRef(null),latest=useRef(null);
  latest.current={clients,onMatch};
  useEffect(()=>{
-  if(!open)return;
   let active=true,stream,timer;
   const stop=()=>{if(stream)stream.getTracks().forEach(track=>track.stop());clearTimeout(timer)};
   async function start(){
@@ -673,7 +677,7 @@ function ScanMemberQr({clients,onMatch}){
       const raw=decode(pixels.data,pixels.width,pixels.height)?.data;
       if(raw){
        const client=latest.current.clients.find(c=>raw===qrPrefix+encodeURIComponent(c.uid));
-       if(client){stop();setOpen(false);latest.current.onMatch(client);return}
+       if(client){stop();latest.current.onMatch(client);return}
        setMessage('Este QR no corresponde a una clienta de la lista.');
       }
      }
@@ -684,12 +688,13 @@ function ScanMemberQr({clients,onMatch}){
   }
   start();
   return ()=>{active=false;stop()};
- },[open]);
- return e(React.Fragment,null,
-  e('button',{type:'button',className:'button secondary',onClick:()=>{setMessage('Apunta al QR del perfil de la clienta.');setOpen(true)}},'Escanear QR'),
-  open?e(ClubDialog,{id:'scanMemberTitle',title:'Escanear QR',onDismiss:()=>setOpen(false)},
-   e('video',{ref:video,muted:true,playsInline:true,style:{width:'100%',maxHeight:320}}),
-   e('p',{role:'status'},message),e('button',{className:'button secondary',onClick:()=>setOpen(false)},'Cerrar')):null);
+ },[]);
+ return e('section',{className:'panel qrCard'},
+  e('h2',null,'Escanear QR'),
+  e('video',{ref:video,muted:true,playsInline:true,style:{width:'100%',maxHeight:320}}),
+  e('p',{role:'status'},message),
+  e('button',{type:'button',className:'button secondary',onClick:onClose},'Volver a registrar atención'));
+
 }
 
 function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
@@ -1325,7 +1330,7 @@ function adminView(){
     e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Panel de la jefa'),e('p',null,'Servicios, puntos y solicitudes.'))),
     e('div',{className:'adminGrid'},
       e('div',{className:'panel'},e('h3',null,'Registrar atención'),
-        e(ScanMemberQr,{clients:clientList,onMatch:c=>{setChosenClient(c.uid);setVoidTarget(null);setError('');showNotice('Clienta seleccionada: '+(c.displayName||'Clienta')+'. Elige el servicio y confirma los puntos.')}}),
+        button('Escanear QR',()=>setTab('qr'),'secondary'),
         e('div',{className:'form'},
           e('label',null,'Clienta',
             e('select',{value:chosenClient||activeClient?.uid||'',onChange:x=>{setChosenClient(x.target.value);setVoidTarget(null)}},
@@ -1374,7 +1379,7 @@ function adminView(){
 function navButton(id,label,icon){
   const selected=tab===id, gift=id==='recompensas';
   const navClass=id==='reservas'?' calendarNav':id==='perfil'?' profileNav':'';
-  const iconContent=id==='reservas'?e('span',{className:'calendarGlyph'},'🗓️',e('i',{className:'calendarSpark','aria-hidden':true},'✦')):id==='perfil'?e('span',{className:'profileGlyph'},e('img',{src:'./images/profile-girl.webp',alt:'',width:27,height:27}),e('i',{className:'profileSmileGlow','aria-hidden':true},'✦')):e('span',{className:'giftEmoji',key:'gift-'+giftTap+'-'+selected},icon);
+  const iconContent=id==='qr'?e('svg',{className:'qrMenuIcon',viewBox:'0 0 24 24',width:25,height:25,fill:'currentColor'},e('path',{fillRule:'evenodd',d:'M2 2h9v9H2z M4 4v5h5V4z M13 2h9v9h-9z M15 4v5h5V4z M2 13h9v9H2z M4 15v5h5v-5z'}),e('path',{d:'M5 5h3v3H5z M16 5h3v3h-3z M5 16h3v3H5z M13 13h4v4h-4z M19 13h3v5h-3z M13 19h3v3h-3z M17 18h2v2h3v2h-5z'})):id==='reservas'?e('span',{className:'calendarGlyph'},'🗓️',e('i',{className:'calendarSpark','aria-hidden':true},'✦')):id==='perfil'?e('span',{className:'profileGlyph'},e('img',{src:'./images/profile-girl.webp',alt:'',width:27,height:27}),e('i',{className:'profileSmileGlow','aria-hidden':true},'✦')):e('span',{className:'giftEmoji',key:'gift-'+giftTap+'-'+selected},icon);
   return e('button',{key:id,className:(selected?'active':'')+(gift?' giftNav':'')+navClass,'aria-current':selected?'page':undefined,onClick:()=>{if(gift)setGiftTap(n=>n+1);setTab(id);setNotice('');setError('');if(typeof window.scrollTo==='function')window.scrollTo({top:0,behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}},
     e('span',{className:'navIcon'+(gift?' giftNavIcon':''),'aria-hidden':true},iconContent,
       gift&&pendingPoints&&!selected?e('span',{className:'pointsAlert',role:'img','aria-label':'Tienes nuevos puntos'}):null,
@@ -1391,8 +1396,8 @@ isDemo&&demoEntered?e('div',{className:'notice'},'Modo demostración · Ingreso 
 !isAdmin&&tab==='recompensas'?e(ClientPromoSwiper,{onExplore:()=>setTab('recompensas')}):null,
 error&&!voidTarget&&!rewardToConfirm?e(ClubFeedback,{tone:'error',title:'Revisa la operación',message:error,floating:true,onDismiss:()=>setError('')}):null,
 notice?e(ClubFeedback,{tone:'success',message:notice,floating:true,onDismiss:()=>setNotice('')}):null,
-e('main',{className:'tabEntrance',key:tab},tab==='recompensas'?rewardsView():tab==='perfil'?profileView():tab==='reservas'?e(BookingPanel,{key:(isDemo?'demo':user?.uid)+'-'+isAdmin,admin:isAdmin,demo:isDemo,uid:user?.uid,clients:clientList,demoRows:demoReservations,setDemoRows:setDemoReservations}):isAdmin&&tab==='admin'?adminView():null),
-e('nav',{className:'nav','aria-label':'Navegación'},isAdmin?navButton('admin','Jefa','⚙️'):null,navButton('recompensas','Recompensas','🎁'),navButton('reservas','Reservas','🗓️'),navButton('perfil','Perfil',''))),
+e('main',{className:'tabEntrance',key:tab},tab==='recompensas'?rewardsView():tab==='perfil'?profileView():tab==='qr'&&isAdmin?e(ScanMemberQr,{clients:clientList,onClose:()=>setTab('admin'),onMatch:c=>{setTab('admin');setChosenClient(c.uid);setVoidTarget(null);setError('');showNotice('Clienta seleccionada: '+(c.displayName||'Clienta')+'. Elige el servicio y confirma los puntos.')}}):tab==='qr'&&!isAdmin&&balanceUID?e(MemberQr,{key:balanceUID,uid:balanceUID,name:current?.displayName||'Clienta',inline:true}):tab==='reservas'?e(BookingPanel,{key:(isDemo?'demo':user?.uid)+'-'+isAdmin,admin:isAdmin,demo:isDemo,uid:user?.uid,clients:clientList,demoRows:demoReservations,setDemoRows:setDemoReservations}):isAdmin&&tab==='admin'?adminView():null),
+e('nav',{className:'nav','aria-label':'Navegación'},isAdmin?navButton('admin','Jefa','⚙️'):null,navButton('recompensas','Recompensas','🎁'),navButton('reservas','Reservas','🗓️'),balanceUID?navButton('qr',isAdmin?'Escanear QR':'Mi QR',''):null,navButton('perfil','Perfil',''))),
 notificationsOpen&&(isDemo?demoEntered:!!user)?e(ClubDialog,{id:'club-notifications-title',title:'Notificaciones',variant:'notificationDialog',onDismiss:dismissNotifications},
  e('button',{type:'button',className:'notificationDialogClose','aria-label':'Cerrar notificaciones',onClick:dismissNotifications,autoFocus:true},'×'),
  e(ClubNotifications,{key:(user?.uid||'demo')+'-'+isAdmin,uid:user?.uid,demo:isDemo,admin:isAdmin,demoRequests:demoRequestsState,clientName:demoClientState.displayName})):null,
