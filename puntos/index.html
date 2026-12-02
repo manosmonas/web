@@ -274,9 +274,9 @@
 /* Logotipo Manos Monas actualizado y textos de marca centrados. */
 .mark{width:82px;height:82px;flex:0 0 82px;padding:0;background:transparent;border:0;border-radius:0;overflow:visible}
 .mark img{display:block;width:100%;height:100%;object-fit:contain}
-.brandCopy{min-width:0;text-align:center}
-.brandCopy h2,.brandCopy .eyebrow,.brandCopy .caption{text-align:center}
-.brandCopy h2{line-height:1.06}
+.brand{flex-direction:column;gap:0;align-items:center}
+.brandCopy{min-width:0;text-align:center;margin-top:-2px}
+.brandCopy .eyebrow{text-align:center}
 .loginBrand{width:136px;height:136px;object-fit:contain}
 @media(max-width:520px){.mark{width:68px;height:68px;flex-basis:68px}.brand{gap:7px}.brandCopy h2{font-size:15px}.brandCopy .eyebrow{font-size:10px}.brandCopy .caption{font-size:11px}}
 </style>
@@ -1469,7 +1469,7 @@ function navButton(id,label,icon){
       gift&&selected?e('span',{className:'giftSparkBurst',key:'spark-'+giftTap,'aria-hidden':true},[0,1,2,3,4,5].map(n=>e('i',{key:n,style:{'--n':n}},n%2?'✧':'✦'))):null),label);
 }
 if(bootPending)return null;
-return e('div',{className:'page'},e('div',{className:'shell'},e('header',{className:'top'},e('div',{className:'brand'},e('div',{className:'mark'},e('img',{src:'../assets/img/logo_final.png',alt:'Logo de Manos Monas',loading:'eager'})),e('div',{className:'brandCopy'},e('h2',null,'MANOS MONAS'),e('div',{className:'eyebrow'},'HOME STUDIO'),e('div',{className:'caption'},'Club de premios'))),e('div',{className:'toolbar',style:{alignItems:'center',justifyContent:'flex-end'}},(user||isDemo&&demoEntered)?e('button',{className:'headerAccount',onClick:()=>{setTab('perfil');setNotice('');setError('')},'aria-label':'Abrir mi perfil'},avatar(38)):null,isAdmin?e('span',{className:'chip'},isDemo?'◉ Demo':'✦ Jefa de salón'):null,
+return e('div',{className:'page'},e('div',{className:'shell'},e('header',{className:'top'},e('div',{className:'brand'},e('div',{className:'mark'},e('img',{src:'../assets/img/logo_final.png',alt:'Logo de Manos Monas',loading:'eager'})),e('div',{className:'brandCopy'},e('div',{className:'eyebrow'},'HOME STUDIO'))),e('div',{className:'toolbar',style:{alignItems:'center',justifyContent:'flex-end'}},(user||isDemo&&demoEntered)?e('button',{className:'headerAccount',onClick:()=>{setTab('perfil');setNotice('');setError('')},'aria-label':'Abrir mi perfil'},avatar(38)):null,isAdmin?e('span',{className:'chip'},isDemo?'◉ Demo':'✦ Jefa de salón'):null,
  (isDemo?demoEntered:!!user)?e('button',{ref:notificationTrigger,type:'button',className:'notificationTrigger','aria-label':pendingRedemptions?'Notificaciones, '+pendingRedemptions+' canjes pendientes':'Notificaciones','aria-haspopup':'dialog','aria-expanded':notificationsOpen,onClick:()=>setNotificationsOpen(true)},
   e('svg',{viewBox:'0 0 24 24',width:20,height:20,fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
    e('path',{d:'M18 8a6 6 0 0 0-12 0c0 6-2 7-2 8h16c0-1-2-2-2-8M10 20a2 2 0 0 0 4 0'})),
