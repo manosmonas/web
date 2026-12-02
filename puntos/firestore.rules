@@ -143,7 +143,12 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone','photoURL'])
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone'])
           || (request.resource.data.phone is string
-            && request.resource.data.phone.matches('^[+]519[0-9]{8}
+            && request.resource.data.phone.matches('^[+]519[0-9]{8}$')))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['photoURL'])
+          || (request.resource.data.photoURL is string
+            && request.resource.data.photoURL.size() <= 2048
+            && request.resource.data.photoURL.matches('^https://.*$')))
+        && request.resource.data.updatedAt == request.time
       ) || (
         isAdmin()
                 && request.resource.data.diff(resource.data).affectedKeys()
