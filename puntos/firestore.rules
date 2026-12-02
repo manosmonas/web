@@ -262,6 +262,10 @@ service cloud.firestore {
         && next.closedAt == request.time
         && next.updatedAt == request.time;
     }
+    match /admins/{uid}/alerts/{id} {
+      allow get, list: if owns(uid) && isAdmin();
+      allow write: if false;
+    }
     match /users/{uid}/reminders/{id} {
       allow get, list: if owns(uid);
       allow write: if false;
