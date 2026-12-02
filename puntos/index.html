@@ -1162,6 +1162,8 @@ async function savePhone(){
  setBusy(true);setPhoneError('');
  try{
   await db.collection('users').doc(user.uid).update({phone:'+51'+localNumber,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  const savedPhone='+51'+localNumber;
+  setProfile(currentProfile=>currentProfile?({...currentProfile,phone:savedPhone}):currentProfile);
   setPhoneInput('+51 '+localNumber);setPhoneEditing(false);showNotice('Número celular guardado.');
  }catch(error){setPhoneError(clubError(error,'No pudimos guardar tu número. Inténtalo de nuevo.'))}
  finally{setBusy(false)}
