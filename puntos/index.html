@@ -1383,7 +1383,7 @@ function adminView(){
             setPhoneLookup(value);setVoidTarget(null);setChosenClient(matches.length===1?matches[0].uid:'');
           }})),
           lookupPhone?phoneMatches.length===1?e('p',{className:'notice',role:'status',style:{margin:'0'}},'Clienta identificada: '+(phoneMatches[0].displayName||'Clienta')+'.'):phoneMatches.length>1?e('div',{className:'phoneLookupMatches',role:'status'},e('p',{className:'tiny'},'Varias clientas comparten este número. Selecciona la correcta.'),phoneMatches.map(c=>e('button',{type:'button',className:'choice',key:c.uid,onClick:()=>{setChosenClient(c.uid);setVoidTarget(null)}},(c.displayName||'Clienta')+' · '+c.phone))):e('p',{className:'tiny',role:'status'},'No encontramos una clienta con ese celular. Revisa el número o usa el QR.'):null
-        ,
+        ),
         e('div',{className:'form'},
           activeClient?e('div',{className:'attendanceClientSummary'},
             activeClient.photoURL?e('img',{className:'attendanceClientPhoto',src:activeClient.photoURL,alt:'Foto de '+(activeClient.displayName||'la clienta'),referrerPolicy:'no-referrer',onError:event=>{event.currentTarget.style.display='none'}}):null,
