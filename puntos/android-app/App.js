@@ -11,7 +11,7 @@ const weekdays = new Intl.DateTimeFormat('es-PE', { weekday: 'long', day: 'numer
 const localDay = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'America/Lima' });
 const localTime = new Intl.DateTimeFormat('es-PE', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
 const staff = { m1: 'Doris', m2: 'Miluzka' };
-const tabs = [{ id: 'recompensas', name: 'Recompensas' }, { id: 'reservas', name: 'Reservas' }, { id: 'perfil', name: 'Perfil' }];
+const tabs = [{ id: 'premios', name: 'Premios' }, { id: 'reservas', name: 'Reservas' }, { id: 'perfil', name: 'Perfil' }];
 
 function Action({ children, onPress, disabled }) {
   return (
@@ -54,7 +54,7 @@ function BookingCard({ row, today }) {
 }
 
 function Club({ user, onSignOut, error }) {
-  const [tab, setTab] = useState('recompensas');
+  const [tab, setTab] = useState('premios');
   const account = useClubAccount(user.uid);
   const today = localDay.format(new Date());
   const upcoming = account.bookings.filter(row => row.status === 'confirmed' &&
@@ -71,7 +71,7 @@ function Club({ user, onSignOut, error }) {
             upcoming.length ? upcoming.map(row => <BookingCard key={row.id} row={row} today={today} />) :
             <Text style={styles.text}>Aún no tienes una próxima cita.</Text>}
         </>}
-        {tab === 'recompensas' && <>
+        {tab === 'premios' && <>
           <Text style={styles.heading}>Mis puntos</Text>
           <View style={styles.card}>
             <Text style={styles.highlight}>{account.profile?.points?.toLocaleString('es-PE') ?? '—'}</Text>
