@@ -106,7 +106,7 @@ service cloud.firestore {
         && cancellation.points == visit.points
         && cancellation.points == servicePoints(visit.serviceId)
         && cancellation.createdAt == request.time
-        && resource.data.points >= cancellation.points
+        && resource.data.points - resource.data.get('reservedPoints', 0) >= cancellation.points
         && resource.data.visits >= 1
         && request.resource.data.points == resource.data.points - cancellation.points
         && request.resource.data.visits == resource.data.visits - 1;
@@ -281,31 +281,8 @@ service cloud.firestore {
     }
     match /redemptions/{id} {
       allow get, list: if signedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
-      allow create: if signedIn()
-        && request.resource.data.keys().hasAll(['userId','rewardId','status','createdAt'])
-        && request.resource.data.keys().hasOnly(['userId','rewardId','status','createdAt'])
-        && request.resource.data.userId == request.auth.uid
-        && rewardPoints(request.resource.data.rewardId) > 0
-        && request.resource.data.status == 'pending'
-        && request.resource.data.createdAt == request.time
-        && get(userPath(request.auth.uid)).data.points >= rewardPoints(request.resource.data.rewardId);
-      allow update: if isAdmin()
-        && resource.data.status == 'pending'
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['status','processedBy','processedAt'])
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasAll(['status','processedBy','processedAt'])
-        && request.resource.data.status in ['approved','rejected']
-        && request.resource.data.processedBy == request.auth.uid
-        && request.resource.data.processedAt == request.time
-        && (request.resource.data.status == 'rejected'
-          || (
-            get(userPath(resource.data.userId)).data.points >= rewardPoints(resource.data.rewardId)
-            && get(userPath(resource.data.userId)).data.lastEventId != id
-            && getAfter(userPath(resource.data.userId)).data.lastEventId == id
-            && getAfter(userPath(resource.data.userId)).data.lastEventType == 'redemption'
-          ));
-      allow delete: if false;
+      // Los canjes se procesan en transacciones de Cloud Functions.
+      allow create, update, delete: if false;
     }
   }
 }
