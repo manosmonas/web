@@ -966,6 +966,11 @@ function ClientPromoSwiper({onExplore}){
   e('button',{type:'button',className:'promoControl next','aria-label':'Siguiente diapositiva',onClick:()=>go(1)},'›'),
   e('div',{className:'promoDots','aria-label':'Elegir diapositiva'},slides.map((item,index)=>e('button',{key:item.image,type:'button',className:'promoDot'+(active===index?' active':''),'aria-label':'Mostrar diapositiva '+(index+1),'aria-current':active===index?'true':undefined,onClick:()=>setActive(index)}))));
 }
+function authProfilePhoto(authUser){
+ const providers=Array.isArray(authUser?.providerData)?authUser.providerData:[];
+ const photo=providers.find(item=>item.providerId==='facebook.com')?.photoURL||authUser?.photoURL||providers.find(item=>item.photoURL)?.photoURL||'';
+ return typeof photo==='string'&&/^https:\/\//i.test(photo)?photo:'';
+}
 function App(){
 const [demoEntered,setDemoEntered]=useState(false),[demoProvider,setDemoProvider]=useState('Google');
 const loginAttempt=useRef(0);
@@ -1121,7 +1126,8 @@ useEffect(()=>{if(!db||!user)return;setAdminStatus('comprobando');setProfileStat
 // Crear un perfil nuevo dentro de una transacción evita borrar puntos acreditados simultáneamente.
 let subscribed=true,initialRoleResolved=false;
 const u1=ref.onSnapshot({includeMetadataChanges:true},s=>{if(!subscribed)return;setProfileFresh(!s.metadata?.fromCache&&!s.metadata?.hasPendingWrites);if(s.exists){setProfile({uid:s.id,...s.data()});setProfileStatus('listo')}else{setProfile(null);setProfileStatus('creando')}},x=>{if(!subscribed)return;setProfileStatus('error');showError(x)});
-db.runTransaction(async t=>{const existing=await t.get(ref);if(!existing.exists)t.set(ref,{displayName:user.displayName||'Clienta',email:user.email||'',phone:'',photoURL:user.photoURL||'',points:0,visits:0,lastEventId:'',lastEventType:'none',createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()})}).catch(x=>{if(subscribed){setProfileStatus('error');showError(x)}});
+const providerPhoto=authProfilePhoto(user);
+db.runTransaction(async t=>{const existing=await t.get(ref);if(!existing.exists)t.set(ref,{displayName:user.displayName||'Clienta',email:user.email||'',phone:'',photoURL:providerPhoto,points:0,visits:0,lastEventId:'',lastEventType:'none',createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});else if(providerPhoto&&existing.data().photoURL!==providerPhoto)t.update(ref,{photoURL:providerPhoto,updatedAt:firebase.firestore.FieldValue.serverTimestamp()})}).catch(x=>{if(subscribed){setProfileStatus('error');showError(x)}});
 const u2=db.collection('admins').doc(user.uid).onSnapshot({includeMetadataChanges:true},s=>{if(!subscribed)return;if(s.metadata?.fromCache&&!initialRoleResolved)return;const enabled=s.exists&&s.data()?.enabled===true;setAdmin(enabled);setAdminStatus(enabled?'habilitada':s.exists?'enabled no es booleano true':'no existe admins/'+user.uid);if(!initialRoleResolved){initialRoleResolved=true;setTab(enabled?'admin':new URLSearchParams(location.search).get('tab')==='reservas'?'reservas':'premios')}else if(!enabled){setTab(t=>t==='admin'?'premios':t)}},x=>{if(!subscribed)return;setAdmin(false);setTab(t=>t==='admin'?'premios':t);setAdminStatus('error');showError(x)});
 return()=>{subscribed=false;u1();u2()}},[user]);
 useEffect(()=>{if(!db||!user)return;const a=db.collection('visits').where('userId','==',user.uid).onSnapshot(s=>setVisits(s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0))),showError);
