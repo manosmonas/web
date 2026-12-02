@@ -21,8 +21,7 @@ service cloud.firestore {
         : serviceId == 'peinados' ? 40
         : serviceId == 'facial' ? 50
         : serviceId == 'alisado-termoactivo' ? 100
-        : serviceId == 'alisado-organico' ? 200
-        : serviceId == 'mechas' ? 90 : -1;
+        : serviceId == 'alisado-organico' ? 200 : -1;
     }
     function serviceName(serviceId) {
       return serviceId == 'manicura' ? 'Manicura'
@@ -32,8 +31,7 @@ service cloud.firestore {
         : serviceId == 'peinados' ? 'Peinados'
         : serviceId == 'facial' ? 'Facial'
         : serviceId == 'alisado-termoactivo' ? 'Alisado termoactivo'
-        : serviceId == 'alisado-organico' ? 'Alisado orgánico'
-        : serviceId == 'mechas' ? 'Mechas' : '';
+        : serviceId == 'alisado-organico' ? 'Alisado orgánico' : '';
     }
     function rewardPoints(rewardId) {
       return rewardId in ['manicura', 'pedicura'] ? 250
