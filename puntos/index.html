@@ -612,6 +612,86 @@ function bookingStartAvailable(date,start,now){
 function bookingHasEnded(booking,now){
  return now>=Date.parse(booking.date+'T00:00:00-05:00')+booking.end*60000;
 }
+
+const qrPrefix='manos-monas:clienta:1:';
+const qrLibraries=new Map();
+function loadQrLibrary(name,url,integrity){
+ if(window[name])return Promise.resolve(window[name]);
+ if(!qrLibraries.has(name)){
+  const ready=new Promise((resolve,reject)=>{
+   const script=document.createElement('script');
+   script.src=url;script.integrity=integrity;script.crossOrigin='anonymous';
+   script.onload=()=>window[name]?resolve(window[name]):reject(new Error());
+   script.onerror=()=>reject(new Error());
+   document.head.appendChild(script);
+  }).catch(error=>{qrLibraries.delete(name);throw error});
+  qrLibraries.set(name,ready);
+ }
+ return qrLibraries.get(name);
+}
+function MemberQr({uid,name}){
+ const [open,setOpen]=useState(false),[image,setImage]=useState(''),[error,setError]=useState(false);
+ useEffect(()=>{
+  if(!open)return;
+  let active=true;
+  setImage('');setError(false);
+  loadQrLibrary('qrcode','https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js','sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k').then(make=>{
+   const code=make(0,'M');
+   code.addData(qrPrefix+encodeURIComponent(uid));code.make();
+   if(active)setImage(code.createDataURL(8,32));
+  }).catch(()=>{if(active)setError(true)});
+  return ()=>{active=false};
+ },[open,uid]);
+ return e(React.Fragment,null,
+  e('button',{type:'button',className:'button secondary',onClick:()=>setOpen(true)},'Mi QR'),
+  open?e(ClubDialog,{id:'memberQrTitle',title:'Mi QR',description:name,onDismiss:()=>setOpen(false)},
+   image?e('img',{src:image,alt:'Código QR de mi ficha',style:{width:280,maxWidth:'100%',display:'block',margin:'auto',imageRendering:'pixelated'}}):e('p',{role:'status'},error?'No se pudo cargar tu QR. Cierra y vuelve a intentar.':'Generando tu QR…'),
+   e('button',{className:'button secondary',onClick:()=>setOpen(false)},'Cerrar')):null);
+}
+function ScanMemberQr({clients,onMatch}){
+ const [open,setOpen]=useState(false),[message,setMessage]=useState('');
+ const video=useRef(null),latest=useRef(null);
+ latest.current={clients,onMatch};
+ useEffect(()=>{
+  if(!open)return;
+  let active=true,stream,timer;
+  const stop=()=>{if(stream)stream.getTracks().forEach(track=>track.stop());clearTimeout(timer)};
+  async function start(){
+   try{
+    const decode=await loadQrLibrary('jsQR','https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js','sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx');
+    if(!active)return;
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:640}},audio:false});
+    if(!active){stop();return}
+    const player=video.current;player.srcObject=stream;await player.play();
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+    function scan(){
+     if(!active)return;
+     if(player.readyState>=2&&player.videoWidth){
+      canvas.width=Math.min(player.videoWidth,640);canvas.height=Math.max(1,Math.round(canvas.width*player.videoHeight/player.videoWidth));
+      ctx.drawImage(player,0,0,canvas.width,canvas.height);
+      const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+      const raw=decode(pixels.data,pixels.width,pixels.height)?.data;
+      if(raw){
+       const client=latest.current.clients.find(c=>raw===qrPrefix+encodeURIComponent(c.uid));
+       if(client){stop();setOpen(false);latest.current.onMatch(client);return}
+       setMessage('Este QR no corresponde a una clienta de la lista.');
+      }
+     }
+     timer=setTimeout(scan,180);
+    }
+    scan();
+   }catch(error){stop();if(active)setMessage(error?.name==='NotAllowedError'?'Permite el acceso a la cámara o selecciona la clienta por nombre.':'No se pudo abrir el lector. Puedes seleccionar la clienta por nombre.')}
+  }
+  start();
+  return ()=>{active=false;stop()};
+ },[open]);
+ return e(React.Fragment,null,
+  e('button',{type:'button',className:'button secondary',onClick:()=>{setMessage('Apunta al QR del perfil de la clienta.');setOpen(true)}},'Escanear QR'),
+  open?e(ClubDialog,{id:'scanMemberTitle',title:'Escanear QR',onDismiss:()=>setOpen(false)},
+   e('video',{ref:video,muted:true,playsInline:true,style:{width:'100%',maxHeight:320}}),
+   e('p',{role:'status'},message),e('button',{className:'button secondary',onClick:()=>setOpen(false)},'Cerrar')):null);
+}
+
 function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
  const staffNames={'m1':'Doris','m2':'Miluzka'};
  const services=['Uñas','Pestañas','Cabello'];
@@ -1224,6 +1304,7 @@ function profileView(){
     e('div',{className:'sectionTitle'},e('h2',null,'Mi perfil')),
     e('div',{className:'panel profilePanel'},
       e('div',{className:'profile'},avatar(72),e('div',{className:'profileIdentity'},e('div',{className:'eyebrow'},isAdmin?'Jefa de salón':'Miembro del Club Monas'),e('h3',null,current?.displayName||'Clienta'),e('div',{className:'tiny'},current?.email||'Correo no disponible'))),
+      !isAdmin&&balanceUID?e(MemberQr,{key:balanceUID,uid:balanceUID,name:current?.displayName||'Clienta'}):null,
       e('div',{className:'profileStats'},stat('Puntos',pointsReady?(current?.points??0).toLocaleString('es-PE'):'…'),stat('Visitas',pointsReady?(current?.visits??0):'…'),stat('Canjes aprobados',approvedCount)),
       !pointsReady?e('div',{className:'notice',role:'status'},profileStatus==='error'?'No se pudo leer tu saldo. Revisa tu conexión.':'Consultando tu saldo guardado…'):null,
       e('div',{className:'profileDetails'},info('Premios disponibles',unlockedCount===null?'…':String(unlockedCount)),info('Última visita',lastVisit?ts(lastVisit.createdAt):'Sin visitas'),memberDate?info('Miembro desde',memberDate):null,provider?info('Cuenta vinculada',provider):null),
@@ -1244,6 +1325,7 @@ function adminView(){
     e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Panel de la jefa'),e('p',null,'Servicios, puntos y solicitudes.'))),
     e('div',{className:'adminGrid'},
       e('div',{className:'panel'},e('h3',null,'Registrar atención'),
+        e(ScanMemberQr,{clients:clientList,onMatch:c=>{setChosenClient(c.uid);setVoidTarget(null);setError('');showNotice('Clienta seleccionada: '+(c.displayName||'Clienta')+'. Elige el servicio y confirma los puntos.')}}),
         e('div',{className:'form'},
           e('label',null,'Clienta',
             e('select',{value:chosenClient||activeClient?.uid||'',onChange:x=>{setChosenClient(x.target.value);setVoidTarget(null)}},
