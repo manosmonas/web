@@ -310,6 +310,7 @@ function clubError(error,fallback='No pudimos completar la acción. Inténtalo d
  if(error instanceof ClubActionError)return error.message;
  if(typeof error==='string')return error;
  const code=error?.code?.split('/').pop();
+ if(['functions/failed-precondition','functions/already-exists'].includes(error?.code))return error.message;
  if(code==='permission-denied')return 'Tu cuenta no tiene permiso para hacer esto.';
  if(['unavailable','network-request-failed','deadline-exceeded'].includes(code))return 'Revisa tu conexión e inténtalo de nuevo.';
  return fallback;
@@ -348,6 +349,7 @@ function voidBlockReason(visit,client,now=new Date()){
   }else if(client.lastEventType!=='visit'||client.lastEventId!==visit.id){
     return 'Esta atención anterior no tiene un registro que permita verificar si se usaron sus puntos.';
   }
+  if(client.points-(client.reservedPoints||0)<visit.points&&client.reservedPoints)return 'Estos puntos están reservados para un canje pendiente.';
   if(!(client.points>=visit.points&&client.visits>=1))return 'La clienta no tiene saldo o visitas suficientes para anular esta atención.';
   return '';
 }
@@ -898,17 +900,22 @@ useEffect(()=>{
   return()=>{window.clearTimeout(timer);document.removeEventListener('visibilitychange',refresh)};
 },[isAdmin,tab]);
 const birthday=useBirthday(isDemo?'demo':user?.uid,isDemo,isDemo?(demoEntered&&!isAdmin):!!user&&!isAdmin&&adminStatus!=='comprobando'&&!adminStatus.startsWith('error'));
-const clientList=isDemo?[demoClientState]:clients;
+const demoReserved=demoRequestsState.filter(row=>row.status==='pending').reduce((sum,row)=>sum+(REWARDS.find(r=>r.id===row.rewardId)?.points||0),0);
+const clientList=isDemo?[{...demoClientState,reservedPoints:demoReserved}]:clients;
 const activeClient=clientList.find(c=>c.uid===chosenClient)||clientList[0];
-const activeReward=REWARDS.filter(r=>(current?.points||0)<r.points).sort((a,b)=>a.points-b.points)[0];
+
 const pointsReady=isDemo||profileStatus==='listo';
 const bootPending=loading||(!isDemo&&user&&db&&adminStatus==='comprobando');
 useEffect(()=>{if(bootPending)return;const t=window.setTimeout(()=>window.monasBootReady?.(),0);return()=>window.clearTimeout(t)},[bootPending]);
 const balanceUID=isDemo?'demo':user?.uid;
 const actualBalance=pointsReady&&current&&Number.isFinite(current.points)?current.points:null;
 const ownRequests=visibleClientRequests.filter(x=>x.userId===(user?.uid||'demo'));
+const pendingRewards=ownRequests.filter(row=>row.status==='pending');
+const reservedPoints=Math.max(current?.reservedPoints||0,pendingRewards.reduce((sum,row)=>sum+(REWARDS.find(r=>r.id===row.rewardId)?.points||0),0));
+const availablePoints=Math.max(0,(current?.points||0)-reservedPoints);
+const activeReward=REWARDS.filter(r=>availablePoints<r.points&&!pendingRewards.some(row=>row.rewardId===r.id)).sort((a,b)=>a.points-b.points)[0];
 const approvedCount=ownRequests.filter(x=>x.status==='approved').length;
-const unlockedCount=pointsReady?REWARDS.filter(r=>(current?.points||0)>=r.points).length:null;
+const unlockedCount=pointsReady?REWARDS.filter(r=>availablePoints>=r.points&&!pendingRewards.some(row=>row.rewardId===r.id)).length:null;
 // El saldo visto se conserva por cuenta y navegador, solo después de mostrar la celebración.
 const [seenBalance,setSeenBalance]=useState(null),[profileFresh,setProfileFresh]=useState(false);
 const [pageVisible,setPageVisible]=useState(document.visibilityState!=='hidden');
@@ -1053,7 +1060,7 @@ async function voidVisit(record){
     const voidId='void-'+record.id;
     if(isDemo){
       if(demoVoids.some(v=>v.visitId===record.id))throw new ClubActionError('La atención ya fue anulada.');
-      const blocked=voidBlockReason(record,demoClientState);
+      const blocked=voidBlockReason(record,activeClient);
       if(blocked)throw new ClubActionError(blocked);
       setDemoVoids(rows=>[...rows,{id:voidId,visitId:record.id,userId:'demo',points:record.points,reason,staffId:'demo-jefa',createdAt:{toDate:()=>new Date()}}]);
       setDemoClientState(c=>({...c,points:c.points-record.points,visits:c.visits-1}));
@@ -1084,18 +1091,18 @@ async function requestReward(reward){
 if(!isDemo&&(!db||!user||!pointsReady))return showError('No pudimos cargar tu saldo. Vuelve a intentarlo.');
 setBusy(true);setError('');
 try{
-  if((current?.points||0)<reward.points)throw new ClubActionError('Puntos insuficientes.');
+  if(availablePoints<reward.points)throw new ClubActionError('Puntos insuficientes.');
   if(visibleClientRequests.some(r=>r.rewardId===reward.id&&r.status==='pending'))throw new ClubActionError('Ya solicitaste esta recompensa.');
   if(isDemo){
     setDemoRequestsState(rows=>[...rows,{id:'demo-'+Date.now(),userId:'demo',rewardId:reward.id,status:'pending',createdAt:{toDate:()=>new Date()}}]);
     setRewardToConfirm(null);
-    showNotice('Solicitud de canje simulada. Cambia a vista Jefa para aprobarla.');
+    showNotice('Solicitud simulada. Reservamos '+reward.points+' puntos. Cambia a vista Jefa para aprobarla o rechazarla.');
     return;
   }
-  const submitted=await db.collection('redemptions').add({userId:user.uid,rewardId:reward.id,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  const {data:submitted}=await firebase.app().functions('us-central1').httpsCallable('requestClubReward')({rewardId:reward.id});
   setClientRequests(rows=>rows.some(r=>r.id===submitted.id)?rows:[...rows,{id:submitted.id,userId:user.uid,rewardId:reward.id,status:'pending'}]);
   setRewardToConfirm(null);
-  showNotice('¡Solicitud Enviada! En las próximas horas una representante de Manos Monas se pondrá en contacto contigo para agendar tu sesión. No se han descontado puntos todavía.');
+  showNotice('¡Solicitud Enviada! En las próximas horas una representante de Manos Monas se pondrá en contacto contigo para agendar tu sesión. Reservamos '+reward.points+' puntos. Se descontarán cuando confirmemos tu canje.');
 }catch(x){showError(x)}finally{setBusy(false)}
 }
 async function resolveReward(request,approve){
@@ -1113,43 +1120,28 @@ try{
     return;
   }
   if(!db||!isAdmin)throw new ClubActionError('Solo la jefa de salón puede procesar canjes.');
-  const redemptionRef=db.collection('redemptions').doc(request.id);
-  const userRef=db.collection('users').doc(request.userId);
-  await db.runTransaction(async t=>{
-    const redemption=await t.get(redemptionRef);
-    const client=await t.get(userRef);
-    if(!redemption.exists||redemption.data().status!=='pending')throw new ClubActionError('Canje ya procesado.');
-    if(!client.exists)throw new ClubActionError('Clienta no encontrada.');
-    const confirmed=REWARDS.find(r=>r.id===redemption.data().rewardId);
-    if(!confirmed)throw new ClubActionError('Recompensa desconocida.');
-    if(approve){
-      if((client.data().points||0)<confirmed.points)throw new ClubActionError('La clienta no tiene suficientes puntos.');
-      const balance=client.data();
-      t.update(userRef,{points:balance.points-confirmed.points,redemptionCount:(balance.redemptionCount??0)+1,lastEventId:redemptionRef.id,lastEventType:'redemption',updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
-    }
-    t.update(redemptionRef,{status:approve?'approved':'rejected',processedBy:user.uid,processedAt:firebase.firestore.FieldValue.serverTimestamp()});
-  });
+  await firebase.app().functions('us-central1').httpsCallable('resolveClubReward')({id:request.id,approve});
   showNotice(approve?'Canje aprobado: puntos descontados.':'Solicitud rechazada.');
 }catch(x){showError(x)}finally{setBusy(false)}
 }
 function button(label,click,variant='',disabled=false){return e('button',{className:'button '+variant,onClick:click,disabled:disabled||busy},label)}
 function rewardCard(r){
-  const actual=current?.points||0;
-  const visualPoints=celebration&&!celebration.complete?Math.min(actual,animatedPoints??actual):actual;
+  const actual=availablePoints;
+  const visualPoints=celebration&&!celebration.complete?Math.min(actual,Math.max(0,(animatedPoints??current?.points??0)-reservedPoints)):actual;
   const unlocked=pointsReady&&actual>=r.points&&visualPoints>=r.points;
   const pending=visibleClientRequests.some(x=>x.rewardId===r.id&&x.status==='pending'&&x.userId===(user?.uid||'demo'));
   const confirming=rewardToConfirm===r.id&&!pending&&unlocked;
-  return e('article',{id:'reward-'+r.id,className:'reward'+(!unlocked?' locked':pending?' pendingReward':' available')+(confirming?' confirming':'')+(unlocked&&celebration?.unlocked.includes(r.id)?' justUnlocked':''),key:r.id},
-    e('div',{className:'rewardArt'},e(RewardPhoto,{key:r.id,id:r.id,alt:r.name+' (imagen referencial)'}),!unlocked?e('span',{className:'rewardLock','aria-hidden':true},'🔒'):celebration?.unlocked.includes(r.id)?e('span',{className:'rewardLock unlockMark','aria-hidden':true},'✨'):null),
+  return e('article',{id:'reward-'+r.id,className:'reward'+(pending?' pendingReward':!unlocked?' locked':' available')+(confirming?' confirming':'')+(unlocked&&celebration?.unlocked.includes(r.id)?' justUnlocked':''),key:r.id},
+    e('div',{className:'rewardArt'},e(RewardPhoto,{key:r.id,id:r.id,alt:r.name+' (imagen referencial)'}),!pending&&!unlocked?e('span',{className:'rewardLock','aria-hidden':true},'🔒'):celebration?.unlocked.includes(r.id)?e('span',{className:'rewardLock unlockMark','aria-hidden':true},'✨'):null),
     e('h3',null,r.name),
     e('div',{className:'tiny'},r.points+' puntos'),
-    pointsReady?e('div',{className:'rewardGoal'},e('div',{className:'miniMeter','aria-hidden':true},e('span',{style:{width:Math.min(100,Math.max(0,visualPoints/r.points*100))+'%'}})),e('div',{className:'rewardGoalText'},unlocked?'¡Disponible!':'Te faltan '+Math.max(0,r.points-visualPoints).toLocaleString('es-PE')+' pts')):null,
-    button(pending?'⏳ Solicitud pendiente':unlocked?'Canjear':'🔒 Bloqueado',
+    pointsReady&&!pending?e('div',{className:'rewardGoal'},e('div',{className:'miniMeter','aria-hidden':true},e('span',{style:{width:Math.min(100,Math.max(0,visualPoints/r.points*100))+'%'}})),e('div',{className:'rewardGoalText'},unlocked?'¡Disponible!':'Te faltan '+Math.max(0,r.points-visualPoints).toLocaleString('es-PE')+' pts')):null,
+    button(pending?'⏳ Solicitud pendiente':unlocked?'Solicitar premio':'🔒 Bloqueado',
       ()=>{setRewardToConfirm(r.id);setError('');setNotice('')},
       'full',!unlocked||pending||(!isDemo&&(!db||!user||!pointsReady))),
-    pending?e('div',{className:'tiny',style:{marginTop:9}},'La jefa debe aprobar la solicitud.'):null,
+    pending?e('div',{className:'tiny',style:{marginTop:9}},'En espera de confirmación.'):null,
     confirming?e(ClubDialog,{id:'rewardConfirmTitle',title:'¿Solicitar '+r.name+'?',
-      description:'Se descontarán '+r.points+' puntos cuando la jefa apruebe el canje.',onDismiss:()=>setRewardToConfirm(null)},
+      description:'Reservaremos '+r.points+' puntos. Se descontarán cuando confirmemos tu canje.',onDismiss:()=>setRewardToConfirm(null)},
       error?e(ClubFeedback,{tone:'error',message:error}):null,
       e('div',{className:'toolbar'},
         button('Cancelar',()=>setRewardToConfirm(null),'secondary'),
@@ -1159,9 +1151,11 @@ function rewardCard(r){
 }
 function rewardsView(){
   const pts=pointsReady?(current?.points||0):0;
-  const shown=pointsReady?Math.max(0,animatedPoints??pts):0;
-  const achieved=celebration?.goalId?REWARDS.find(r=>r.id===celebration.goalId):null;
-  const goal=achieved||activeReward||REWARDS[REWARDS.length-1];
+  const totalShown=pointsReady?Math.max(0,animatedPoints??pts):0;
+  const shown=Math.max(0,totalShown-reservedPoints);
+  const achieved=!reservedPoints&&celebration?.goalId?REWARDS.find(r=>r.id===celebration.goalId):null;
+  const remainingRewards=REWARDS.filter(r=>!pendingRewards.some(row=>row.rewardId===r.id));
+  const goal=achieved||activeReward||remainingRewards[remainingRewards.length-1]||REWARDS[REWARDS.length-1];
   const allUnlocked=pointsReady&&!activeReward;
   const progress=pointsReady?Math.min(100,Math.max(0,shown/goal.points*100)):0;
   const pct=pointsReady?Math.min(100,Math.floor(shown/goal.points*100)):0;
@@ -1172,17 +1166,19 @@ function rewardsView(){
   return e(React.Fragment,null,
     e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Tus puntos, tus premios'),e('p',null,'Cada visita te acerca a tu próxima recompensa.'))),
     e('div',{className:'pointsCard'+(celebration?' pointsCelebrating':'')+(near?' goalNear':'')+(completed?' goalComplete':'')},
-      e('div',{className:'pointsRow'},e('div',null,e('div',{className:'eyebrow balanceEyebrow'},(current?.displayName||user?.displayName||'Clienta').trim().split(/\s+/)[0]+', has acumulado'),e('div',{className:'points'},pointsReady?shown.toLocaleString('es-PE'):'…',' ',e('span',null,'puntos'))),e('span',{className:'monasCoin coinBalance','aria-hidden':true},'M')),
+      e('div',{className:'pointsRow'},e('div',null,e('div',{className:'eyebrow balanceEyebrow'},(current?.displayName||user?.displayName||'Clienta').trim().split(/\s+/)[0]+', has acumulado'),e('div',{className:'points'},pointsReady?totalShown.toLocaleString('es-PE'):'…',' ',e('span',null,'puntos'))),e('span',{className:'monasCoin coinBalance','aria-hidden':true},'M')),
+      pointsReady?e('p',{className:'tiny'},availablePoints+' puntos disponibles · '+reservedPoints+' reservados'):null,
       celebration?e('div',{className:'pointsBurst mascotBurst',role:'status'},e('img',{src:'./images/monita-gioconda.webp',className:'mascotCelebrate',alt:'',width:99,height:170}),e('div',{className:'mascotMessage'},e('strong',null,(celebration.first?'':'+' )+celebration.gain+' puntos ✨'),e('span',null,celebration.first?'¡Estos son tus puntos acumulados!':celebration.name?(celebration.complete?'¡Desbloqueaste '+celebration.name+'!':'¡Estás a punto de desbloquear '+celebration.name+'!'):'¡Has recibido nuevos puntitos!')),e('div',{className:'sparkles','aria-hidden':true},[0,1,2,3,4,5].map(i=>e('i',{key:i,style:{'--i':i}},i%2?'✦':'★')))):null,
+      remainingRewards.length?e(React.Fragment,null,
       e('div',{className:'goalHeader'},e('div',{className:'goalThumb'},e(RewardPhoto,{key:goal.id,id:goal.id,alt:'',kind:'thumb',eager:true})),e('div',{className:'goalCopy'},e('div',{className:'eyebrow'},completed?'¡Meta alcanzada!':near?'¡Estás muy cerca!':'Tu próxima recompensa'),e('strong',null,goal.name),e('span',{className:'goalRemaining'},pointsReady?(completed?'¡Ya puedes solicitar tu premio!':'Te faltan '+remaining.toLocaleString('es-PE')+' puntos'):'Cargando tu progreso…')),e('span',{className:'goalPercent'},pointsReady?pct+'%':'…')),
       e('div',{className:'goalMeter'+(completed?' goalMeterFull':'')+(celebration&&!celebration.complete?' coinReceiving':''),role:'progressbar','aria-label':'Progreso hacia '+goal.name,'aria-valuemin':0,'aria-valuemax':goal.points,'aria-valuenow':Math.min(goal.points,shown),'aria-valuetext':pointsReady?pct+'% completado':'Cargando'},
         e('div',{className:'goalTrack'},e('div',{className:'goalFill',style:{width:progress+'%'}},e('div',{className:'goalSheen'}),progress>0?e('span',{className:'goalTip'}):null)),
         e('div',{className:'goalTicks','aria-hidden':true},[0,25,50,75,100].map(n=>e('span',{key:n,style:{left:n+'%'}},n===100?'★':n===0?'':'·'))),
         celebration?e('div',{className:'coinLane','aria-hidden':true,key:'deposit-'+celebration.from+'-'+celebration.to},Array.from({length:celebration.count},(_,i)=>{const land=Math.max(3,Math.min(97,(celebration.from+(celebration.to-celebration.from)*(i+1)/celebration.count)/goal.points*100))+'%';const style={'--i':i,'--start':(12+(i*23)%77)+'%','--land':land};return e(React.Fragment,{key:i},e('span',{className:'monasCoin incomingCoin',style},'M'),e('span',{className:'coinLandingSpark',style},'✦'))})):null
       ),
-      e('div',{className:'goalFooter'},completed?e('strong',null,'🎉 ¡Lo lograste!'):null,pointsReady?e('button',{className:'goalLink',onClick:goToPrize},completed?'Ver mi premio →':'Ver recompensa →'):null),
-      allUnlocked&&(!celebration||celebration.complete)?e('p',{className:'tiny goalAll'},'¡Tienes puntos suficientes para todos los premios! Elige tu favorito.'):null,
-      isDemo?e(React.Fragment,null,e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>setDemoClientState(c=>({...c,points:c.points+30}))},'Prueba: recibir +30 puntos'),activeReward?e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>setDemoClientState(c=>({...c,points:activeReward.points}))},'Prueba: desbloquear próximo premio'):null):null
+      e('div',{className:'goalFooter'},completed?e('strong',null,'🎉 ¡Lo lograste!'):null,pointsReady?e('button',{className:'goalLink',onClick:goToPrize},completed?'Ver mi premio →':'Ver recompensa →'):null)):e('p',{className:'tiny'},'Tus solicitudes están pendientes de confirmación.'),
+      allUnlocked&&!reservedPoints&&(!celebration||celebration.complete)?e('p',{className:'tiny goalAll'},'¡Tienes puntos suficientes para todos los premios! Elige tu favorito.'):null,
+      isDemo?e(React.Fragment,null,e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>setDemoClientState(c=>({...c,points:c.points+30}))},'Prueba: recibir +30 puntos'),activeReward?e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>setDemoClientState(c=>({...c,points:reservedPoints+activeReward.points}))},'Prueba: desbloquear próximo premio'):null):null
     ),
     e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Elige tu recompensa'),e('p',null,'Los premios se desbloquean con tus puntos.'))),
     e('div',{className:'grid'},REWARDS.map(rewardCard)),e('p',{className:'rewardPhotoNote'},'Imágenes referenciales de los servicios.'),
