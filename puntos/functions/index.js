@@ -114,7 +114,7 @@ exports.pointsEarnedNotification=onDocumentCreated({document:'visits/{visitId}',
  });
  if(!created)return;
  await sendClubNotification(userId,id,'points',{title:'¡Ganaste '+points+' puntos!',body:'Ya puedes verlos en Manos Monas Club.'},
-  'recompensas',async()=>!(await reversal.get()).exists);
+  'premios',async()=>!(await reversal.get()).exists);
 });
 exports.bookingReminders=onSchedule({region,schedule:'* 8,13-19 * * *',timeZone:zone,timeoutSeconds:120,retryCount:2},async event=>{
  const scheduled=new Date(event.scheduleTime),actual=new Date();

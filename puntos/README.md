@@ -22,7 +22,7 @@ Esta sección describe la integración actual; las notas fechadas más abajo son
 ## Antecedentes: funciona ahora (11/11/2026)
 - Diseño responsivo React para navegador de computadora y celular.
 - Inicio de sesión real con Google y Facebook mediante Firebase Authentication, sujeto a la configuración del proveedor Meta.
-- Botón visible de cerrar sesión; encabezado, perfil, recompensas y menú.
+- Botón visible de cerrar sesión; encabezado, perfil, premios y menú.
 - Código de rol `clienta` vs `jefa` autorizado por `admins/{uid}.enabled === true`; **no basta con mostrar un botón**.
 - Registro de servicios por la jefa con catálogo de puntos fijo, transacción atómica y documento de visita inmutable.
 - Solicitud de canje por clienta; la jefa aprueba o rechaza, y el saldo se descuenta de forma atómica al aprobar.
