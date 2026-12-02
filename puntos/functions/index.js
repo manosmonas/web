@@ -144,3 +144,73 @@ exports.bookingReminders=onSchedule({region,schedule:'* 8,13-19 * * *',timeZone:
   });
  }
 });
+
+const rewardCosts = new Map([
+  ['manicura', 250], ['pedicura', 250], ['lifting', 200], ['laminado-cejas', 200],
+  ['limpieza-facial', 300], ['depilacion-hindu', 50], ['alisado', 750]
+]);
+
+function redemptionCost(rewardId) {
+  const cost = rewardCosts.get(rewardId);
+  if (!cost) throw new HttpsError('failed-precondition', 'Recompensa desconocida.');
+  return cost;
+}
+
+async function pendingRewards(tx, uid) {
+  const query = db.collection('redemptions').where('userId', '==', uid).where('status', '==', 'pending');
+  const snapshot = await tx.get(query);
+  return snapshot.docs.map(doc => doc.data().rewardId);
+}
+
+exports.requestClubReward = onCall({region}, async req => {
+  const uid = req.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Inicia sesión.');
+  const rewardId = req.data?.rewardId;
+  const cost = redemptionCost(rewardId);
+  const clientRef = db.collection('users').doc(uid);
+  const redemption = db.collection('redemptions').doc();
+  await db.runTransaction(async tx => {
+    const client = await tx.get(clientRef);
+    if (!client.exists) throw new HttpsError('failed-precondition', 'No encontramos tu saldo.');
+    const pending = await pendingRewards(tx, uid);
+    if (pending.includes(rewardId)) throw new HttpsError('already-exists', 'Ya solicitaste esta recompensa.');
+    const reserved = pending.reduce((sum, id) => sum + redemptionCost(id), 0);
+    if (client.data().points - reserved < cost) {
+      throw new HttpsError('failed-precondition', 'Los puntos disponibles no alcanzan para este premio.');
+    }
+    tx.update(clientRef, {reservedPoints: reserved + cost});
+    tx.create(redemption, {userId: uid, rewardId, status: 'pending', createdAt: FieldValue.serverTimestamp()});
+  });
+  return {id: redemption.id};
+});
+
+exports.resolveClubReward = onCall({region}, async req => {
+  const uid = req.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Inicia sesión.');
+  const {id, approve} = req.data || {};
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id) || typeof approve !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'Solicitud inválida.');
+  }
+  const redemption = db.collection('redemptions').doc(id);
+  await db.runTransaction(async tx => {
+    const admin = await tx.get(db.collection('admins').doc(uid));
+    if (admin.data()?.enabled !== true) throw new HttpsError('permission-denied', 'Acceso restringido.');
+    const record = (await tx.get(redemption)).data();
+    if (record?.status !== 'pending') throw new HttpsError('failed-precondition', 'Canje ya procesado.');
+    const clientRef = db.collection('users').doc(record.userId);
+    const client = (await tx.get(clientRef)).data();
+    if (!client) throw new HttpsError('failed-precondition', 'Clienta no encontrada.');
+    const cost = redemptionCost(record.rewardId);
+    const pending = await pendingRewards(tx, record.userId);
+    const reserved = pending.reduce((sum, rewardId) => sum + redemptionCost(rewardId), 0);
+    const balance = {reservedPoints: reserved - cost};
+    if (approve) {
+      if (client.points < cost) throw new HttpsError('failed-precondition', 'La clienta no tiene suficientes puntos.');
+      Object.assign(balance, {points: client.points - cost, redemptionCount: (client.redemptionCount || 0) + 1,
+        updatedAt: FieldValue.serverTimestamp(), lastEventId: id, lastEventType: 'redemption'});
+    }
+    tx.update(clientRef, balance);
+    tx.update(redemption, {status: approve ? 'approved' : 'rejected', processedBy: uid, processedAt: FieldValue.serverTimestamp()});
+  });
+  return {ok: true};
+});
