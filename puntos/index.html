@@ -256,6 +256,13 @@
 .qrCard{text-align:center}.qrCard img{border-radius:10px}.qrMenuIcon{color:#8b365f}
 @keyframes qrSelect{0%{transform:scale(.8) rotate(-9deg)}60%{transform:scale(1.15) rotate(4deg)}100%{transform:none}}
 @media(prefers-reduced-motion:no-preference){.nav button.active .qrMenuIcon{animation:qrSelect .45s ease-out both}}
+ .phonePromptLabel{display:grid;gap:7px;margin:12px 0;color:#846c7a;font-size:13px;font-weight:700}
+.attendanceLookupActions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.phoneLookup{display:grid;gap:8px;padding:12px;border:1px solid #ecd9e4;border-radius:14px;background:#fff9fc;margin-bottom:12px}
+.phoneLookup label{display:grid;gap:6px;color:#846c7a;font-size:13px;font-weight:700}
+.phoneLookupMatches{display:grid;gap:7px}
+.phoneLookupMatches .tiny{margin:0}
+@media(max-width:520px){.attendanceLookupActions{grid-template-columns:1fr}}
 </style>
 <link rel="preload" as="image" href="./images/mona-loader.webp">
 <link rel="manifest" href="./manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"></head><body>
@@ -914,7 +921,7 @@ function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
     slot?e('div',{className:'panel quickBooking'+(closing?' bookingClosing':''),ref:quickRef,key:slot.date+'-'+slot.start,'aria-hidden':closing||undefined},
       e('div',{className:'quickTitle'},e('div',null,e('span',{className:'eyebrow'},edit?'Reagendar cita':'Nueva reserva'),e('h3',null,dateText(slot.date)+' · '+clock(slot.start)),staff?e('span',{className:'staffSelection staff-'+staff},staffNames[staff]):null),e('button',{className:'calendarArrow',type:'button','aria-label':'Cerrar reserva',disabled:busy||closing,onClick:reset},'×')),
       e('div',{className:'quickStep',key:'specialist'},e('strong',null,'1. Especialista'),e('div',{className:'quickChoices'},Object.entries(staffNames).map(([id,name],i)=>{const free=staffFree(id);return e('button',{key:id,type:'button',className:'choice specialistChoice staff-'+id+(staff===id?' selectedChoice':''),disabled:busy||closing||!free,'aria-pressed':staff===id,onClick:()=>{setStaff(id);setService('');setCustomMinutes('')}},name,e('small',null,free?'Disponible':'🔒 Ocupada'))}))),
-      staff?e('div',{className:'quickStep',key:'client'},e('strong',null,'2. Clienta'),guestMode?e(React.Fragment,null,e('div',{className:'toolbar'},e('span',{className:'tiny'},'Invitada · sin cuenta Club Monas'),e('button',{type:'button',className:'button secondary',onClick:()=>{setGuestMode(false);setGuestName('');setGuestPhone('')}},'Elegir registrada')),e('input',{type:'text',placeholder:'Nombre y apellido',value:guestName,onChange:ev=>setGuestName(ev.target.value),maxLength:100,'aria-label':'Nombre de la invitada'}),e('input',{type:'tel',inputMode:'tel',placeholder:'Celular',value:guestPhone,onChange:ev=>setGuestPhone(ev.target.value),maxLength:20,'aria-label':'Celular de la invitada'})):client?e('button',{type:'button',className:'choice selectedChoice',onClick:()=>{setClient('');setSearch('')}},clients.find(c=>c.uid===client)?.displayName||'Cambiar clienta',' · Cambiar'):e(React.Fragment,null,e('input',{type:'search',placeholder:'Buscar clienta registrada',value:search,onChange:ev=>setSearch(ev.target.value),'aria-label':'Buscar clienta'}),e('div',{className:'quickClients'},clients.filter(c=>((c.displayName||'')+' '+(c.email||'')).toLowerCase().includes(search.toLowerCase())).slice(0,6).map(c=>e('button',{type:'button',className:'choice',key:c.uid,onClick:()=>{setClient(c.uid);setSearch('')}},c.displayName||c.email))),e('button',{type:'button',className:'button secondary',style:{marginTop:8},onClick:()=>{setClient('');setGuestMode(true);setGuestName(search.trim());setGuestPhone('')}},'＋ Agendar invitada sin cuenta'))):null,
+      staff?e('div',{className:'quickStep',key:'client'},e('strong',null,'2. Clienta'),guestMode?e(React.Fragment,null,e('div',{className:'toolbar'},e('span',{className:'tiny'},'Invitada · sin cuenta Club Monas'),e('button',{type:'button',className:'button secondary',onClick:()=>{setGuestMode(false);setGuestName('');setGuestPhone('')}},'Elegir registrada')),e('input',{type:'text',placeholder:'Nombre y apellido',value:guestName,onChange:ev=>setGuestName(ev.target.value),maxLength:100,'aria-label':'Nombre de la invitada'}),e('input',{type:'tel',inputMode:'tel',placeholder:'Celular',value:guestPhone,onChange:ev=>setGuestPhone(ev.target.value),maxLength:20,'aria-label':'Celular de la invitada'})):client?e('button',{type:'button',className:'choice selectedChoice',onClick:()=>{setClient('');setSearch('')}},clients.find(c=>c.uid===client)?.displayName||'Cambiar clienta',' · Cambiar'):e(React.Fragment,null,e('input',{type:'search',placeholder:'Buscar clienta registrada',value:search,onChange:ev=>setSearch(ev.target.value),'aria-label':'Buscar clienta'}),e('div',{className:'quickClients'},clients.filter(c=>((c.displayName||'')+' '+(c.phone||'')+' '+(c.email||'')).toLowerCase().includes(search.toLowerCase())).slice(0,6).map(c=>e('button',{type:'button',className:'choice',key:c.uid,onClick:()=>{setClient(c.uid);setSearch('')}},(c.displayName||'Clienta')+(c.phone?' · '+c.phone:'')))),e('button',{type:'button',className:'button secondary',style:{marginTop:8},onClick:()=>{setClient('');setGuestMode(true);setGuestName(search.trim());setGuestPhone('')}},'＋ Agendar invitada sin cuenta'))):null,
       (client||guestMode)&&staff?e('div',{className:'quickStep',key:'service'},e('strong',null,'3. Servicio'),e('div',{className:'quickChoices three'},services.map((name,i)=>e('button',{key:name,type:'button',className:'choice'+(service===name?' selectedChoice':''),onClick:()=>setService(name)},['💅','👁️','💇'][i]+' '+name)))):null,
       (client||guestMode)&&staff&&service?e('div',{className:'quickStep',key:'duration'},e('strong',null,'4. Duración · toca para reservar'),e('p',{className:'tiny'},'Al elegir el tiempo se guarda automáticamente la cita.'),e('div',{className:'quickChoices three'},[30,45,60,90,120,180].map(m=>e('button',{type:'button',key:m,className:'choice durationChoice',disabled:busy||closing||!staffFree(staff,m),onClick:()=>save(m)},m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':'')))),e('div',{className:'customDuration'},e('input',{type:'number',inputMode:'numeric',min:15,max:420,placeholder:'Otros min',value:customMinutes,onChange:ev=>setCustomMinutes(ev.target.value),'aria-label':'Duración personalizada en minutos'}),e('button',{type:'button',className:'button',disabled:busy||closing||!Number.isInteger(Number(customMinutes))||Number(customMinutes)<15||!staffFree(staff,Number(customMinutes)),onClick:()=>save(Number(customMinutes))},busy?'Guardando…':'Reservar')),busy?e('p',{role:'status',className:'tiny'},'Guardando reserva…'):null):null
      ):null,
@@ -963,16 +970,19 @@ function dismissNotifications(){
 const [demoClientState,setDemoClientState]=useState(demoClient),[demoVisitsState,setDemoVisitsState]=useState(demoVisits),[demoRequestsState,setDemoRequestsState]=useState([]);
 const [user,setUser]=useState(null),[profile,setProfile]=useState(null),[admin,setAdmin]=useState(false),[tab,setTab]=useState('premios'),[clients,setClients]=useState([]),[visits,setVisits]=useState([]),[clientRequests,setClientRequests]=useState([]),[adminRequests,setAdminRequests]=useState([]),[loading,setLoading]=useState(configured),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(''),[demoRole,setDemoRole]=useState('clienta');
 const [chosenClient,setChosenClient]=useState(''),[service,setService]=useState('manicura');
+const [phoneLookupOpen,setPhoneLookupOpen]=useState(false),[phoneLookup,setPhoneLookup]=useState('');
 const [adminStatus,setAdminStatus]=useState('comprobando');
 const [demoVoids,setDemoVoids]=useState([]),[clientVoids,setClientVoids]=useState([]),[adminVisits,setAdminVisits]=useState([]),[adminVoids,setAdminVoids]=useState([]);
 const [voidTarget,setVoidTarget]=useState(null),[voidReason,setVoidReason]=useState('');
 const [rewardToConfirm,setRewardToConfirm]=useState(null);
 const [profileStatus,setProfileStatus]=useState('sin sesión');
+const [phoneInput,setPhoneInput]=useState(''),[phoneEditing,setPhoneEditing]=useState(false),[phoneError,setPhoneError]=useState('');
 const [giftTap,setGiftTap]=useState(0);
 const [activityExpanded,setActivityExpanded]=useState(false);
 const [demoReservations,setDemoReservations]=useState([]);
 useEffect(()=>{setActivityExpanded(false)},[user?.uid,demoEntered,tab]);
 useEffect(()=>{setNotificationsOpen(false)},[user?.uid,demoEntered,demoRole,admin]);
+useEffect(()=>{setPhoneInput(profile?.phone||'');setPhoneError('');setPhoneEditing(false)},[user?.uid,profile?.phone]);
 
 const [animatedPoints,setAnimatedPoints]=useState(null),[celebration,setCelebration]=useState(null);
 const [unlockMoment,setUnlockMoment]=useState(null);
@@ -993,6 +1003,7 @@ const visibleAdminVoids=isDemo?demoVoids:adminVoids;
 const visibleClientRequests=isDemo?demoRequestsState:clientRequests;
 const visibleAdminRequests=isDemo?demoRequestsState:adminRequests;
 const isAdmin=isDemo?demoRole==='jefa':admin;
+const phoneRequired=!isDemo&&!!user&&!isAdmin&&profileStatus==='listo'&&!!profile&&!profile.phone;
 const pendingRedemptions=isAdmin?visibleAdminRequests.filter(r=>r.status==='pending').length:0;
 const [,refreshVoidDay]=useState(null);
 useEffect(()=>{
@@ -1101,7 +1112,7 @@ useEffect(()=>{if(!db||!user)return;setAdminStatus('comprobando');setProfileStat
 // Crear un perfil nuevo dentro de una transacción evita borrar puntos acreditados simultáneamente.
 let subscribed=true,initialRoleResolved=false;
 const u1=ref.onSnapshot({includeMetadataChanges:true},s=>{if(!subscribed)return;setProfileFresh(!s.metadata?.fromCache&&!s.metadata?.hasPendingWrites);if(s.exists){setProfile({uid:s.id,...s.data()});setProfileStatus('listo')}else{setProfile(null);setProfileStatus('creando')}},x=>{if(!subscribed)return;setProfileStatus('error');showError(x)});
-db.runTransaction(async t=>{const existing=await t.get(ref);if(!existing.exists)t.set(ref,{displayName:user.displayName||'Clienta',email:user.email||'',photoURL:user.photoURL||'',points:0,visits:0,lastEventId:'',lastEventType:'none',createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()})}).catch(x=>{if(subscribed){setProfileStatus('error');showError(x)}});
+db.runTransaction(async t=>{const existing=await t.get(ref);if(!existing.exists)t.set(ref,{displayName:user.displayName||'Clienta',email:user.email||'',phone:'',photoURL:user.photoURL||'',points:0,visits:0,lastEventId:'',lastEventType:'none',createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()})}).catch(x=>{if(subscribed){setProfileStatus('error');showError(x)}});
 const u2=db.collection('admins').doc(user.uid).onSnapshot({includeMetadataChanges:true},s=>{if(!subscribed)return;if(s.metadata?.fromCache&&!initialRoleResolved)return;const enabled=s.exists&&s.data()?.enabled===true;setAdmin(enabled);setAdminStatus(enabled?'habilitada':s.exists?'enabled no es booleano true':'no existe admins/'+user.uid);if(!initialRoleResolved){initialRoleResolved=true;setTab(enabled?'admin':new URLSearchParams(location.search).get('tab')==='reservas'?'reservas':'premios')}else if(!enabled){setTab(t=>t==='admin'?'premios':t)}},x=>{if(!subscribed)return;setAdmin(false);setTab(t=>t==='admin'?'premios':t);setAdminStatus('error');showError(x)});
 return()=>{subscribed=false;u1();u2()}},[user]);
 useEffect(()=>{if(!db||!user)return;const a=db.collection('visits').where('userId','==',user.uid).onSnapshot(s=>setVisits(s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0))),showError);
@@ -1142,6 +1153,18 @@ async function login(provider='google'){
  }
 }
 async function logout(){setBusy(true);setError('');try{if(isDemo){setDemoEntered(false);setDemoRole('clienta')}else if(auth){try{if(localStorage.getItem('monas-push-uid')===user?.uid&&firebase.messaging.isSupported()){const registration=await navigator.serviceWorker.getRegistration('./');const token=registration&&window.MANOS_MONAS_VAPID_KEY?await firebase.messaging().getToken({vapidKey:window.MANOS_MONAS_VAPID_KEY,serviceWorkerRegistration:registration}):null;if(token)await firebase.app().functions('us-central1').httpsCallable('unregisterClubPush')({token});await firebase.messaging().deleteToken();localStorage.removeItem('monas-push-uid')}}catch(ex){console.warn('No se pudo desvincular el aviso',ex)}await auth.signOut()}setProfile(null);setAdmin(false);setTab('premios');setNotice('')}catch(x){showError(x)}finally{setBusy(false)}}
+async function savePhone(){
+ const digits=phoneInput.replace(/\D/g,'');
+ const localNumber=digits.length===11&&digits.startsWith('51')?digits.slice(2):digits;
+ if(!/^9[0-9]{8}$/.test(localNumber)){setPhoneError('Ingresa un celular peruano de 9 dígitos que empiece por 9.');return}
+ if(!user||!db){setPhoneError('Inicia sesión para guardar tu número.');return}
+ setBusy(true);setPhoneError('');
+ try{
+  await db.collection('users').doc(user.uid).update({phone:'+51'+localNumber,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  setPhoneInput('+51 '+localNumber);setPhoneEditing(false);showNotice('Número celular guardado.');
+ }catch(error){setPhoneError(clubError(error,'No pudimos guardar tu número. Inténtalo de nuevo.'))}
+ finally{setBusy(false)}
+}
 async function addVisit(){
 const target=activeClient;const item=SERVICES.find(s=>s.id===service);
 if(!target||!item)return showError('Selecciona una clienta y un servicio.');
@@ -1321,14 +1344,14 @@ function profileView(){
   return e(React.Fragment,null,
     e('div',{className:'sectionTitle'},e('h2',null,'Mi perfil')),
     e('div',{className:'panel profilePanel'},
-      e('div',{className:'profile'},avatar(72),e('div',{className:'profileIdentity'},e('div',{className:'eyebrow'},isAdmin?'Jefa de salón':'Miembro del Club Monas'),e('h3',null,current?.displayName||'Clienta'),e('div',{className:'tiny'},current?.email||'Correo no disponible'))),
+      e('div',{className:'profile'},avatar(72),e('div',{className:'profileIdentity'},e('div',{className:'eyebrow'},isAdmin?'Jefa de salón':'Miembro del Club Monas'),e('h3',null,current?.displayName||'Clienta'),e('div',{className:'tiny'},current?.phone||'Número celular pendiente'))),
       !isAdmin&&balanceUID?e(MemberQr,{key:balanceUID,uid:balanceUID,name:current?.displayName||'Clienta'}):null,
       e('div',{className:'profileStats'},stat('Puntos',pointsReady?(current?.points??0).toLocaleString('es-PE'):'…'),stat('Visitas',pointsReady?(current?.visits??0):'…'),stat('Canjes aprobados',approvedCount)),
       !pointsReady?e('div',{className:'notice',role:'status'},profileStatus==='error'?'No se pudo leer tu saldo. Revisa tu conexión.':'Consultando tu saldo guardado…'):null,
-      e('div',{className:'profileDetails'},info('Premios disponibles',unlockedCount===null?'…':String(unlockedCount)),info('Última visita',lastVisit?ts(lastVisit.createdAt):'Sin visitas'),memberDate?info('Miembro desde',memberDate):null,provider?info('Cuenta vinculada',provider):null),
+      e('div',{className:'profileDetails'},info('Celular',current?.phone),info('Correo electrónico',current?.email),info('Premios disponibles',unlockedCount===null?'…':String(unlockedCount)),info('Última visita',lastVisit?ts(lastVisit.createdAt):'Sin visitas'),memberDate?info('Miembro desde',memberDate):null,provider?info('Cuenta vinculada',provider):null),
       !isAdmin?e(BirthdayEditor,{key:isDemo?'demo':user?.uid,birthday}):null,
       isAdmin?e('div',{className:'tiny',style:{marginTop:12}},'Este es tu perfil personal. Gestiona a las clientas desde el menú Jefa.'):null,
-      e('div',{className:'profileActions'},button('Ver premios',()=>{setTab('premios');setNotice('');setError('')},'full'),!isDemo?button('Cerrar sesión',logout,'secondary full'):null)
+      e('div',{className:'profileActions'},button('Ver premios',()=>{setTab('premios');setNotice('');setError('')},'full'),!isAdmin&&!isDemo?button('Actualizar celular',()=>{setPhoneInput(current?.phone||'');setPhoneError('');setPhoneEditing(true)},'secondary full'):null,!isDemo?button('Cerrar sesión',logout,'secondary full'):null)
     ),
     e('div',{className:'sectionTitle'},e('h2',null,'Mis solicitudes')),
     e('div',{className:'panel'},ownRequests.length?ownRequests.map(r=>e('div',{className:'listEntry',key:r.id},e('div',null,e('strong',null,REWARDS.find(z=>z.id===r.rewardId)?.name||r.rewardId),r.createdAt?e('div',{className:'tiny'},ts(r.createdAt)):null),e('span',{className:'pill request-'+r.status},r.status==='pending'?'Pendiente':r.status==='approved'?'Aprobada':'Rechazada'))):e('div',{className:'empty'},'Aún no tienes solicitudes de canje.'))
@@ -1337,20 +1360,37 @@ function profileView(){
 
 function adminView(){
   const recent=visibleAdminVisits.filter(v=>!activeClient||!v.userId||v.userId===activeClient.uid).slice(0,20);
+  const lookupDigits=phoneLookup.replace(/\D/g,'');
+  const lookupPhone=lookupDigits.length===9&&lookupDigits.startsWith('9')?'51'+lookupDigits:lookupDigits.length===11&&lookupDigits.startsWith('51')?lookupDigits:'';
+  const phoneMatches=lookupPhone?clientList.filter(c=>String(c.phone||'').replace(/\D/g,'')===lookupPhone):[];
+  const phoneLookupBlocked=phoneLookupOpen&&!phoneMatches.some(c=>c.uid===chosenClient);
   const targetBlocked=voidTarget&&(visibleAdminVoids.some(v=>v.visitId===voidTarget.id)
     ? 'Esta atención ya fue anulada.' : voidBlockReason(voidTarget,activeClient));
   return e(React.Fragment,null,
     e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Panel de la jefa'),e('p',null,'Servicios, puntos y solicitudes.'))),
     e('div',{className:'adminGrid'},
       e('div',{className:'panel'},e('h3',null,'Registrar atención'),
-
+        e('div',{className:'attendanceLookupActions'},
+          button('Escanear QR',()=>{setPhoneLookupOpen(false);setPhoneLookup('');setChosenClient('');setVoidTarget(null);setTab('qr')},'full'),
+          button(phoneLookupOpen?'Cerrar ingreso':'Ingresar celular',()=>{if(phoneLookupOpen){setPhoneLookupOpen(false);setPhoneLookup('')}else{setPhoneLookupOpen(true);setPhoneLookup('');setChosenClient('');setVoidTarget(null)}},'secondary full')
+        ),
+        phoneLookupOpen?e('div',{className:'phoneLookup'},
+          e('label',null,'Número de celular',e('input',{type:'tel',inputMode:'numeric',autoComplete:'tel',placeholder:'9XXXXXXXX o +51 9XXXXXXXX',maxLength:16,value:phoneLookup,onChange:event=>{
+            const value=event.target.value;
+            const digits=value.replace(/\D/g,'');
+            const normalized=digits.length===9&&digits.startsWith('9')?'51'+digits:digits.length===11&&digits.startsWith('51')?digits:'';
+            const matches=normalized?clientList.filter(c=>String(c.phone||'').replace(/\D/g,'')===normalized):[];
+            setPhoneLookup(value);setVoidTarget(null);setChosenClient(matches.length===1?matches[0].uid:'');
+          }})),
+          lookupPhone?phoneMatches.length===1?e('p',{className:'notice',role:'status',style:{margin:'0'}},'Clienta identificada: '+(phoneMatches[0].displayName||'Clienta')+'.'):phoneMatches.length>1?e('div',{className:'phoneLookupMatches',role:'status'},e('p',{className:'tiny'},'Varias clientas comparten este número. Selecciona la correcta.'),phoneMatches.map(c=>e('button',{type:'button',className:'choice',key:c.uid,onClick:()=>{setChosenClient(c.uid);setVoidTarget(null)}},(c.displayName||'Clienta')+' · '+c.phone))):e('p',{className:'tiny',role:'status'},'No encontramos una clienta con ese celular. Revisa el número o usa el QR.'):phoneLookup.length?e('p',{className:'tiny',role:'status'},'Ingresa 9 dígitos empezando por 9, con o sin +51.'):null
+        ):null,
         e('div',{className:'form'},
           e('label',null,'Clienta',
             e('select',{value:chosenClient||activeClient?.uid||'',onChange:x=>{setChosenClient(x.target.value);setVoidTarget(null)}},
-              clientList.length?clientList.map(c=>e('option',{key:c.uid,value:c.uid},c.displayName+' · '+c.email+' · '+(c.points||0)+' pts')):e('option',{value:''},'No hay clientas registradas'))),
+              clientList.length?clientList.map(c=>e('option',{key:c.uid,value:c.uid},c.displayName+' · '+(c.phone||c.email||'sin celular')+' · '+(c.points||0)+' pts')):e('option',{value:''},'No hay clientas registradas'))),
           activeClient?e('div',{className:'notice',style:{margin:'8px 0',padding:'12px 14px'}},e('strong',null,'Saldo de la clienta: '+(activeClient.points||0)+' puntos'),e('div',{className:'tiny',style:{marginTop:5}},'Visitas registradas: '+(activeClient.visits||0))):null,
           e('label',null,'Servicio realizado',e('select',{value:service,onChange:x=>setService(x.target.value)},SERVICES.map(x=>e('option',{key:x.id,value:x.id},x.name+' · +'+x.points+' puntos')))),
-          button('✓ Acreditar puntos',addVisit,'full',!clientList.length||!liveWrites)
+          button('✓ Acreditar puntos',addVisit,'full',!clientList.length||!liveWrites||phoneLookupBlocked)
         )
       ),
       e('div',{className:'panel'},e('h3',null,'Resumen'),
@@ -1405,7 +1445,7 @@ return e('div',{className:'page'},e('div',{className:'shell'},e('header',{classN
    e('path',{d:'M18 8a6 6 0 0 0-12 0c0 6-2 7-2 8h16c0-1-2-2-2-8M10 20a2 2 0 0 0 4 0'})),
   e('span',null,'Notificaciones'),pendingRedemptions?e('strong',{'aria-hidden':true},pendingRedemptions):null):null)),
 isDemo&&demoEntered?e('div',{className:'notice'},'Modo demostración · Ingreso simulado con '+demoProvider+'. Los cambios son simulados y no modifican tu cuenta real. ',e('button',{onClick:()=>{setDemoRole(demoRole==='jefa'?'clienta':'jefa');setTab('premios');setNotice('')}},'Cambiar vista: '+(demoRole==='jefa'?'Clienta':'Jefa')+' →'),' ',e('button',{onClick:()=>{setDemoEntered(false);setDemoRole('clienta');setNotice('')}},'Salir de demo')):null,
-(!isDemo&&!user)||(isDemo&&!demoEntered)?e('div',{className:'panel login'},e('img',{className:'loginBrand',src:'../assets/img/logo.png',alt:'Manos Monas Home Studio'}),e('h1',null,'Bienvenida al Club Monas'),e('p',null,'Ingresa con tu cuenta de Google (Gmail) o Facebook para consultar tus puntos y desbloquear premios.'),e('div',{className:'stack',style:{maxWidth:310,margin:'25px auto'}},e('button',{className:'button full',type:'button',onClick:()=>login('google')},'✉ Continuar con Google'),e('button',{className:'button secondary full',type:'button',onClick:()=>login('facebook')},'ⓕ Continuar con Facebook')),isDemo?e('div',{className:'notice'},'Modo demostración: los botones solo abren una clienta ficticia. Para usar tu cuenta real, abre el enlace sin ?demo=1.'):null,error?e(ClubFeedback,{tone:'error',title:'Inicio de sesión',message:error,onDismiss:()=>setError('')}):null):e(React.Fragment,null,
+(!isDemo&&!user)||(isDemo&&!demoEntered)?e('div',{className:'panel login'},e('img',{className:'loginBrand',src:'../assets/img/logo.png',alt:'Manos Monas Home Studio'}),e('h1',null,'Bienvenida al Club Monas'),e('p',null,'Ingresa rápidamente con Google o Facebook. Al entrar, registra tu celular para identificarte y coordinar tus citas.'),e('div',{className:'stack',style:{maxWidth:310,margin:'25px auto'}},e('button',{className:'button full',type:'button',onClick:()=>login('google')},'✉ Continuar con Google'),e('button',{className:'button secondary full',type:'button',onClick:()=>login('facebook')},'ⓕ Continuar con Facebook')),isDemo?e('div',{className:'notice'},'Modo demostración: los botones solo abren una clienta ficticia. Para usar tu cuenta real, abre el enlace sin ?demo=1.'):null,error?e(ClubFeedback,{tone:'error',title:'Inicio de sesión',message:error,onDismiss:()=>setError('')}):null):e(React.Fragment,null,
 !isAdmin&&tab==='premios'?e(ClientPromoSwiper,{onExplore:()=>setTab('premios')}):null,
 error&&!voidTarget&&!rewardToConfirm?e(ClubFeedback,{tone:'error',title:'Revisa la operación',message:error,floating:true,onDismiss:()=>setError('')}):null,
 notice?e(ClubFeedback,{tone:'success',message:notice,floating:true,onDismiss:()=>setNotice('')}):null,
@@ -1416,6 +1456,10 @@ notificationsOpen&&(isDemo?demoEntered:!!user)?e(ClubDialog,{id:'club-notificati
  e(ClubNotifications,{key:(user?.uid||'demo')+'-'+isAdmin,uid:user?.uid,demo:isDemo,admin:isAdmin,demoRequests:demoRequestsState,clientName:demoClientState.displayName,pointsProgress:availablePoints,pointsGoal:(celebration?.goalId?REWARDS.find(r=>r.id===celebration.goalId):null)||activeReward||remainingRewards[remainingRewards.length-1]||REWARDS[REWARDS.length-1],pointsReady})):null,
 birthday.prompt&&!isAdmin&&!notificationsOpen?e(BirthdayInvite,{birthday}):null,
 visibleUnlock&&!birthday.prompt?e(UnlockMoment,{key:visibleUnlock.uid,moment:visibleUnlock,onClose:()=>setUnlockMoment(null),onView:viewUnlocked}):null,
+(phoneRequired||phoneEditing)?e(ClubDialog,{id:'phonePromptTitle',title:phoneRequired?'Completa tu perfil':'Actualizar celular',description:'Registra tu número para identificarte y coordinar tus citas. Tu correo seguirá sirviendo para ingresar rápidamente.',onDismiss:()=>{if(!phoneRequired)setPhoneEditing(false)}},
+e('label',{className:'phonePromptLabel'},'Número de celular',e('input',{type:'tel',inputMode:'numeric',autoComplete:'tel',autoFocus:true,placeholder:'+51 9XXXXXXXX',maxLength:16,value:phoneInput,onChange:event=>{setPhoneInput(event.target.value);setPhoneError('')},'aria-label':'Número de celular'})),
+phoneError?e(ClubFeedback,{tone:'error',message:phoneError}):null,
+button('Guardar celular',savePhone,'full',!phoneInput.trim())):null,
 e('div',{className:'footer'},'Hecho con ♡ para Manos Monas Home Studio · San Juan de Lurigancho')));
 }
 ReactDOM.createRoot(document.getElementById('root')).render(e(App));
