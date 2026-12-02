@@ -75,7 +75,7 @@ function appointmentMessage(start){
  const hour=Math.floor(start/60),minutes=String(start%60).padStart(2,'0');
  return {title:'¡Tienes una Cita Programada!',body:'Hoy '+(hour%12||12)+':'+minutes+' '+(hour<12?'a.m.':'p.m.')};
 }
-async function sendClubNotification(uid,id,kind,notification,tab,isCurrent){
+async function sendClubNotification(uid,id,kind,notification,tab,isCurrent,retryFailures=false){
  const devices=await db.collection('clubPushDevices').where('uid','==',uid).get();
  for(const device of devices.docs){
   const [current,registration]=await Promise.all([isCurrent(),device.ref.get()]);
@@ -88,6 +88,7 @@ async function sendClubNotification(uid,id,kind,notification,tab,isCurrent){
   }catch(error){
    if(!['messaging/registration-token-not-registered','messaging/invalid-registration-token'].includes(error.code)){
     console.error('Push delivery failed',error.code||'unknown');
+    if(retryFailures)throw error;
     continue;
    }
    await db.runTransaction(async tx=>{
@@ -213,4 +214,47 @@ exports.resolveClubReward = onCall({region}, async req => {
     tx.update(redemption, {status: approve ? 'approved' : 'rejected', processedBy: uid, processedAt: FieldValue.serverTimestamp()});
   });
   return {ok: true};
+});
+
+const rewardNames = new Map([
+  ['manicura', 'Manicura'], ['pedicura', 'Pedicura'], ['lifting', 'Lifting de pestañas'],
+  ['laminado-cejas', 'Laminado de cejas'], ['limpieza-facial', 'Limpieza facial'],
+  ['depilacion-hindu', 'Depilación hindú'], ['alisado', 'Descuento 50% alisado orgánico']
+]);
+
+exports.redemptionRequestedAlerts = onDocumentCreated({
+  document: 'redemptions/{requestId}', region: 'southamerica-west1', retry: true
+}, async event => {
+  const request = event.data?.data();
+  if (request?.status !== 'pending' || !rewardNames.has(request.rewardId)) return;
+  const [admins, client] = await Promise.all([
+    db.collection('admins').where('enabled', '==', true).get(),
+    db.collection('users').doc(request.userId).get()
+  ]);
+  const alert = {
+    kind: 'redemption', requestId: event.params.requestId,
+    clientName: client.data()?.displayName?.trim() || 'Una clienta',
+    rewardName: rewardNames.get(request.rewardId), createdAt: request.createdAt
+  };
+  for (const admin of admins.docs) {
+    const ref = admin.ref.collection('alerts').doc(event.params.requestId);
+    await db.runTransaction(async tx => {
+      if (!(await tx.get(ref)).exists) tx.create(ref, alert);
+    });
+  }
+});
+
+exports.adminRedemptionPush = onDocumentCreated({
+  document: 'admins/{uid}/alerts/{requestId}', region: 'southamerica-west1', retry: true
+}, async event => {
+  const alert = event.data?.data();
+  if (alert?.kind !== 'redemption') return;
+  const {uid, requestId} = event.params;
+  const notification = {title: 'Nueva solicitud de canje', body: alert.clientName + ' solicitó ' + alert.rewardName + '.'};
+  await sendClubNotification(uid, 'redemption-' + requestId, 'redemption', notification, 'admin', async () => {
+    const [admin, request] = await Promise.all([
+      db.collection('admins').doc(uid).get(), db.collection('redemptions').doc(requestId).get()
+    ]);
+    return admin.data()?.enabled === true && request.data()?.status === 'pending';
+  }, true);
 });
