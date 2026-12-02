@@ -595,6 +595,9 @@ function bookingTimeLabel(minute){
  const hour=Math.floor(minute/60);
  return (hour%12||12)+':'+String(minute%60).padStart(2,'0')+(hour<12?' a. m.':' p. m.');
 }
+function bookingStartAvailable(date,start,now){
+ return Date.parse(date+'T00:00:00-05:00')+start*60000>now;
+}
 function bookingHasEnded(booking,now){
  return now>=Date.parse(booking.date+'T00:00:00-05:00')+booking.end*60000;
 }
@@ -645,7 +648,7 @@ function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
  function reset(){if(closeTimer.current)window.clearTimeout(closeTimer.current);if(!slot||reduceMotion()){clearBooking();return}setClosing(true);closeTimer.current=window.setTimeout(()=>{closeTimer.current=null;clearBooking()},210)}
  function reopen(){if(closeTimer.current)window.clearTimeout(closeTimer.current);closeTimer.current=null;setClosing(false)}
  function editBooking(b){if(busy||bookingHasEnded(b,Date.now()))return;reopen();setEdit(b.id);setDate(b.date);setTime(clock(b.start));setSlot({date:b.date,start:b.start});setAnchor(b.date);setDuration(String(b.end-b.start));setStaff(b.staffId);setClient(b.userId||'');setGuestMode(!!b.guest);setGuestName(b.guest?b.clientName:'');setGuestPhone(b.guest?b.clientPhone||'':'');setService(services.includes(b.service)?b.service:'');setNotes(b.notes||'');setError('');setNotice('');window.scrollTo({top:0,behavior:'smooth'})}
- function pickSlot(day,start){if(busy)return;reopen();setSlot({date:day,start});setDate(day);setTime(clock(start));setStaff('');setClient(edit?client:'');setGuestMode(!!(edit&&bookings.find(b=>b.id===edit)?.guest));setService('');setCustomMinutes('');setSearch('');setError('');setNotice('')}
+ function pickSlot(day,start){if(busy)return;if(!bookingStartAvailable(day,start,Date.now())){setError('Ese horario ya pasó. Elige una hora futura.');return}reopen();setSlot({date:day,start});setDate(day);setTime(clock(start));setStaff('');setClient(edit?client:'');setGuestMode(!!(edit&&bookings.find(b=>b.id===edit)?.guest));setService('');setCustomMinutes('');setSearch('');setError('');setNotice('')}
  function bookingIdentity(b){return b.userId||('guest:'+String(b.clientPhone||'').replace(/\D/g,''))}
  function selectedIdentity(){return guestMode?'guest:'+guestPhone.replace(/\D/g,''):client}
  function staffFree(id,mins=15){return slot&&!conflict(bookings.filter(b=>b.status==='confirmed'&&b.date===slot.date),{userId:selectedIdentity(),staffId:id,start:slot.start,end:slot.start+mins},edit)&&slot.start+mins<=1320}
@@ -654,7 +657,8 @@ function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
  async function save(chosenMinutes){
   if(!admin||busy||closing||saving.current||!slot)return;
   const who=clients.find(c=>c.uid===client),start=slot.start,mins=Number(chosenMinutes),end=start+mins,phone=guestPhone.trim(),guestDigits=phone.replace(/\D/g,'');
-  if((guestMode?(!guestName.trim()||guestDigits.length<7):!who)||!staff||!services.includes(service)||date<today()||!Number.isInteger(start)||start<900||!Number.isInteger(mins)||mins<15||mins>420||end>1320){setError(guestMode?'Ingresa el nombre y un celular válido para la invitada.':'Selecciona clienta, especialista, servicio y una duración dentro de 3 a 10 pm.');return}
+  if(!bookingStartAvailable(date,start,Date.now())){setError('Ese horario ya pasó. Elige una hora futura.');return}
+  if((guestMode?(!guestName.trim()||guestDigits.length<7):!who)||!staff||!services.includes(service)||!Number.isInteger(start)||start<900||!Number.isInteger(mins)||mins<15||mins>420||end>1320){setError(guestMode?'Ingresa el nombre y un celular válido para la invitada.':'Selecciona clienta, especialista, servicio y una duración dentro de 3 a 10 pm.');return}
   saving.current=true;
   const identity=guestMode?'guest:'+guestDigits:who.uid;
   const next={userId:guestMode?'':who.uid,clientName:guestMode?guestName.trim():(who.displayName||'Clienta'),...(guestMode?{guest:true,clientPhone:phone}:{guest:false,clientPhone:''}),staffId:staff,service,date,start,end,notes:notes.trim(),status:'confirmed',rescheduleRequested:false};
@@ -673,6 +677,7 @@ function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
      const oldDate=previous?.data()?.date,oldRef=oldDate&&oldDate!==date?db.collection('reservationDays').doc(oldDate):null,oldDay=oldRef?await tx.get(oldRef):null;
      const slots=(day.exists?day.data().slots:[]).filter(x=>x.id!==ref.id);
      if(conflict(slots,{...next,userId:identity},ref.id))throw new ClubActionError('Este horario se cruza con otra cita de la especialista o de la clienta.');
+     if(!bookingStartAvailable(date,start,Date.now()))throw new ClubActionError('Ese horario ya pasó. Elige una hora futura.');
      if(oldRef)tx.set(oldRef,{slots:(oldDay.exists?oldDay.data().slots:[]).filter(x=>x.id!==ref.id)});
      tx.set(dayRef,{slots:[...slots,{id:ref.id,userId:identity,staffId:staff,start,end}]});
      const stamp=firebase.firestore.FieldValue.serverTimestamp();
@@ -788,11 +793,12 @@ function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
        const hourBookings=active.filter(x=>x.start<start+60&&x.end>start).sort((a,b)=>String(a.staffId).localeCompare(String(b.staffId))||a.start-b.start);
        const m1=hourBookings.some(x=>x.staffId==='m1');
        const m2=hourBookings.some(x=>x.staffId==='m2');
+       const elapsed=!bookingStartAvailable(day,start,bookingNow);
        const occupied=Object.keys(staffNames).every(id=>active.some(x=>x.id!==edit&&x.staffId===id&&x.start<start+15&&x.end>start));
        const selected=slot?.date===day&&slot?.start===start&&!closing;
        const paint=m1&&m2?' hourBookedBoth':m1?' hourBookedM1':m2?' hourBookedM2':'';
-       const description=hourBookings.length?hourBookings.map(b=>(staffNames[b.staffId]||'Especialista')+': '+(b.service||'Servicio')).join(' · '):'Libre';
-       return e('button',{key:start,type:'button',className:'calendarHourButton'+(selected?' hourSelected':'')+(occupied?' hourUnavailable':'')+paint,disabled:busy||occupied,'aria-pressed':selected,'aria-label':dateText(day)+' '+clock(start)+' · '+description+(occupied?' · sin disponibilidad al inicio':''),title:description,onClick:()=>pickSlot(day,start)},e('span',{className:'hourText'},(start/60-12)+':00 pm'),hourBookings.length?e('span',{className:'calendarServiceIcons'},...hourBookings.map(serviceIcon)):null,occupied?e('small',{className:'hourText'},'Ocupado'):null)
+       const description=hourBookings.length?hourBookings.map(b=>(staffNames[b.staffId]||'Especialista')+': '+(b.service||'Servicio')).join(' · '):elapsed?'Horario pasado':'Libre';
+       return e('button',{key:start,type:'button',className:'calendarHourButton'+(selected?' hourSelected':'')+(occupied||elapsed?' hourUnavailable':'')+paint,disabled:busy||occupied||elapsed,'aria-pressed':selected,'aria-label':dateText(day)+' '+clock(start)+' · '+description+(occupied?' · sin disponibilidad al inicio':''),title:description,onClick:()=>pickSlot(day,start)},e('span',{className:'hourText'},(start/60-12)+':00 pm'),hourBookings.length?e('span',{className:'calendarServiceIcons'},...hourBookings.map(serviceIcon)):null,elapsed||occupied?e('small',{className:'hourText'},elapsed?'Horario pasado':'Ocupado'):null)
       })
      ))),
      e('p',{className:'tiny calendarFoot'},'3:00 pm – 10:00 pm · Toca una hora para reservar.')),
