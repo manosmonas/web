@@ -1363,7 +1363,7 @@ function adminView(){
   const lookupDigits=phoneLookup.replace(/\D/g,'');
   const lookupPhone=lookupDigits.length===9&&lookupDigits.startsWith('9')?'51'+lookupDigits:lookupDigits.length===11&&lookupDigits.startsWith('51')?lookupDigits:'';
   const phoneMatches=lookupPhone?clientList.filter(c=>String(c.phone||'').replace(/\D/g,'')===lookupPhone):[];
-  const phoneLookupBlocked=phoneLookupOpen&&!phoneMatches.some(c=>c.uid===chosenClient);
+  const phoneLookupBlocked=Boolean(phoneLookup.trim())&&!phoneMatches.some(c=>c.uid===chosenClient);
   const targetBlocked=voidTarget&&(visibleAdminVoids.some(v=>v.visitId===voidTarget.id)
     ? 'Esta atención ya fue anulada.' : voidBlockReason(voidTarget,activeClient));
   return e(React.Fragment,null,
