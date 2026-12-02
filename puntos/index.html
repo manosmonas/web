@@ -978,9 +978,10 @@ const [rewardToConfirm,setRewardToConfirm]=useState(null);
 const [profileStatus,setProfileStatus]=useState('sin sesión');
 const [phoneInput,setPhoneInput]=useState(''),[phoneEditing,setPhoneEditing]=useState(false),[phoneError,setPhoneError]=useState('');
 const [giftTap,setGiftTap]=useState(0);
-const [activityExpanded,setActivityExpanded]=useState(false);
+const [activityExpanded,setActivityExpanded]=useState(false),[adminHistoryExpanded,setAdminHistoryExpanded]=useState(false);
 const [demoReservations,setDemoReservations]=useState([]);
 useEffect(()=>{setActivityExpanded(false)},[user?.uid,demoEntered,tab]);
+useEffect(()=>{setAdminHistoryExpanded(false)},[user?.uid,chosenClient,tab]);
 useEffect(()=>{setNotificationsOpen(false)},[user?.uid,demoEntered,demoRole,admin]);
 useEffect(()=>{setPhoneInput(profile?.phone||'');setPhoneError('');setPhoneEditing(false)},[user?.uid,profile?.phone]);
 
@@ -1359,7 +1360,7 @@ function profileView(){
 }
 
 function adminView(){
-  const recent=visibleAdminVisits.filter(v=>!activeClient||!v.userId||v.userId===activeClient.uid).slice(0,20);
+  const recent=visibleAdminVisits.filter(v=>!activeClient||!v.userId||v.userId===activeClient.uid);
   const lookupDigits=phoneLookup.replace(/\D/g,'');
   const lookupPhone=lookupDigits.length===9&&lookupDigits.startsWith('9')?'51'+lookupDigits:lookupDigits.length===11&&lookupDigits.startsWith('51')?lookupDigits:'';
   const phoneMatches=lookupPhone?clientList.filter(c=>String(c.phone||'').replace(/\D/g,'')===lookupPhone):[];
@@ -1409,7 +1410,7 @@ function adminView(){
         e('div',{className:'toolbar'},button('Aprobar',()=>resolveReward(r,true)),button('Rechazar',()=>resolveReward(r,false),'secondary')))):e('div',{className:'empty'},'No hay solicitudes pendientes.')),
     canVoid?e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Historial de atenciones'),e('p',null,'Puedes anular una atención el día en que se acreditó, siempre que no haya un canje aprobado después.'))):null,
     canVoid?e('div',{className:'panel'},
-      recent.length?recent.map(v=>{
+      recent.length?(adminHistoryExpanded?recent:recent.slice(0,3)).map(v=>{
         const cancelled=visibleAdminVoids.find(c=>c.visitId===v.id);
         return e('div',{className:'listEntry',key:v.id},
           e('div',null,e('strong',null,v.serviceName||v.serviceId),
@@ -1418,7 +1419,8 @@ function adminView(){
           e('div',{className:'toolbar'},e('strong',null,cancelled?'Anulada':'+'+v.points+' pts'),
             !cancelled&&!voidBlockReason(v,activeClient)?button('Anular',()=>{setVoidTarget(v);setVoidReason('');setError('');setNotice('')},'secondary'):null)
         )
-      }):e('div',{className:'empty'},'Aún no hay atenciones para esta clienta.')
+      }):e('div',{className:'empty'},'Aún no hay atenciones para esta clienta.'),
+      recent.length>3?button(adminHistoryExpanded?'Ver menos':'Ver más',()=>setAdminHistoryExpanded(value=>!value),'secondary full'):null
     ):null,
     canVoid&&voidTarget?e(ClubDialog,{id:'voidConfirmTitle',title:'Confirmar anulación',danger:true,
       description:'Se descontarán '+voidTarget.points+' puntos y una visita. La atención seguirá en el historial.',
