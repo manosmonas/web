@@ -257,6 +257,12 @@
 @keyframes qrSelect{0%{transform:scale(.8) rotate(-9deg)}60%{transform:scale(1.15) rotate(4deg)}100%{transform:none}}
 @media(prefers-reduced-motion:no-preference){.nav button.active .qrMenuIcon{animation:qrSelect .45s ease-out both}}
  .phonePromptLabel{display:grid;gap:7px;margin:12px 0;color:#846c7a;font-size:13px;font-weight:700}
+.attendanceLookupActions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.phoneLookup{display:grid;gap:8px;padding:12px;border:1px solid #ecd9e4;border-radius:14px;background:#fff9fc;margin-bottom:12px}
+.phoneLookup label{display:grid;gap:6px;color:#846c7a;font-size:13px;font-weight:700}
+.phoneLookupMatches{display:grid;gap:7px}
+.phoneLookupMatches .tiny{margin:0}
+@media(max-width:520px){.attendanceLookupActions{grid-template-columns:1fr}}
 </style>
 <link rel="preload" as="image" href="./images/mona-loader.webp">
 <link rel="manifest" href="./manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"></head><body>
@@ -964,6 +970,7 @@ function dismissNotifications(){
 const [demoClientState,setDemoClientState]=useState(demoClient),[demoVisitsState,setDemoVisitsState]=useState(demoVisits),[demoRequestsState,setDemoRequestsState]=useState([]);
 const [user,setUser]=useState(null),[profile,setProfile]=useState(null),[admin,setAdmin]=useState(false),[tab,setTab]=useState('premios'),[clients,setClients]=useState([]),[visits,setVisits]=useState([]),[clientRequests,setClientRequests]=useState([]),[adminRequests,setAdminRequests]=useState([]),[loading,setLoading]=useState(configured),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState(''),[demoRole,setDemoRole]=useState('clienta');
 const [chosenClient,setChosenClient]=useState(''),[service,setService]=useState('manicura');
+const [phoneLookupOpen,setPhoneLookupOpen]=useState(false),[phoneLookup,setPhoneLookup]=useState('');
 const [adminStatus,setAdminStatus]=useState('comprobando');
 const [demoVoids,setDemoVoids]=useState([]),[clientVoids,setClientVoids]=useState([]),[adminVisits,setAdminVisits]=useState([]),[adminVoids,setAdminVoids]=useState([]);
 const [voidTarget,setVoidTarget]=useState(null),[voidReason,setVoidReason]=useState('');
@@ -1353,20 +1360,37 @@ function profileView(){
 
 function adminView(){
   const recent=visibleAdminVisits.filter(v=>!activeClient||!v.userId||v.userId===activeClient.uid).slice(0,20);
+  const lookupDigits=phoneLookup.replace(/\D/g,'');
+  const lookupPhone=lookupDigits.length===9&&lookupDigits.startsWith('9')?'51'+lookupDigits:lookupDigits.length===11&&lookupDigits.startsWith('51')?lookupDigits:'';
+  const phoneMatches=lookupPhone?clientList.filter(c=>String(c.phone||'').replace(/\D/g,'')===lookupPhone):[];
+  const phoneLookupBlocked=phoneLookupOpen&&!phoneMatches.some(c=>c.uid===chosenClient);
   const targetBlocked=voidTarget&&(visibleAdminVoids.some(v=>v.visitId===voidTarget.id)
     ? 'Esta atención ya fue anulada.' : voidBlockReason(voidTarget,activeClient));
   return e(React.Fragment,null,
     e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Panel de la jefa'),e('p',null,'Servicios, puntos y solicitudes.'))),
     e('div',{className:'adminGrid'},
       e('div',{className:'panel'},e('h3',null,'Registrar atención'),
-
+        e('div',{className:'attendanceLookupActions'},
+          button('Escanear QR',()=>{setPhoneLookupOpen(false);setPhoneLookup('');setChosenClient('');setVoidTarget(null);setTab('qr')},'full'),
+          button(phoneLookupOpen?'Cerrar ingreso':'Ingresar celular',()=>{if(phoneLookupOpen){setPhoneLookupOpen(false);setPhoneLookup('')}else{setPhoneLookupOpen(true);setPhoneLookup('');setChosenClient('');setVoidTarget(null)}},'secondary full')
+        ),
+        phoneLookupOpen?e('div',{className:'phoneLookup'},
+          e('label',null,'Número de celular',e('input',{type:'tel',inputMode:'numeric',autoComplete:'tel',placeholder:'9XXXXXXXX o +51 9XXXXXXXX',maxLength:16,value:phoneLookup,onChange:event=>{
+            const value=event.target.value;
+            const digits=value.replace(/\D/g,'');
+            const normalized=digits.length===9&&digits.startsWith('9')?'51'+digits:digits.length===11&&digits.startsWith('51')?digits:'';
+            const matches=normalized?clientList.filter(c=>String(c.phone||'').replace(/\D/g,'')===normalized):[];
+            setPhoneLookup(value);setVoidTarget(null);setChosenClient(matches.length===1?matches[0].uid:'');
+          }})),
+          lookupPhone?phoneMatches.length===1?e('p',{className:'notice',role:'status',style:{margin:'0'}},'Clienta identificada: '+(phoneMatches[0].displayName||'Clienta')+'.'):phoneMatches.length>1?e('div',{className:'phoneLookupMatches',role:'status'},e('p',{className:'tiny'},'Varias clientas comparten este número. Selecciona la correcta.'),phoneMatches.map(c=>e('button',{type:'button',className:'choice',key:c.uid,onClick:()=>{setChosenClient(c.uid);setVoidTarget(null)}},(c.displayName||'Clienta')+' · '+c.phone))):e('p',{className:'tiny',role:'status'},'No encontramos una clienta con ese celular. Revisa el número o usa el QR.'):phoneLookup.length?e('p',{className:'tiny',role:'status'},'Ingresa 9 dígitos empezando por 9, con o sin +51.'):null
+        ):null,
         e('div',{className:'form'},
           e('label',null,'Clienta',
             e('select',{value:chosenClient||activeClient?.uid||'',onChange:x=>{setChosenClient(x.target.value);setVoidTarget(null)}},
               clientList.length?clientList.map(c=>e('option',{key:c.uid,value:c.uid},c.displayName+' · '+(c.phone||c.email||'sin celular')+' · '+(c.points||0)+' pts')):e('option',{value:''},'No hay clientas registradas'))),
           activeClient?e('div',{className:'notice',style:{margin:'8px 0',padding:'12px 14px'}},e('strong',null,'Saldo de la clienta: '+(activeClient.points||0)+' puntos'),e('div',{className:'tiny',style:{marginTop:5}},'Visitas registradas: '+(activeClient.visits||0))):null,
           e('label',null,'Servicio realizado',e('select',{value:service,onChange:x=>setService(x.target.value)},SERVICES.map(x=>e('option',{key:x.id,value:x.id},x.name+' · +'+x.points+' puntos')))),
-          button('✓ Acreditar puntos',addVisit,'full',!clientList.length||!liveWrites)
+          button('✓ Acreditar puntos',addVisit,'full',!clientList.length||!liveWrites||phoneLookupBlocked)
         )
       ),
       e('div',{className:'panel'},e('h3',null,'Resumen'),
