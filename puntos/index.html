@@ -1375,15 +1375,14 @@ function adminView(){
           button(phoneLookupOpen?'Cerrar ingreso':'Ingresar celular',()=>{if(phoneLookupOpen){setPhoneLookupOpen(false);setPhoneLookup('')}else{setPhoneLookupOpen(true);setPhoneLookup('');setChosenClient('');setVoidTarget(null)}},'secondary full')
         ),
         phoneLookupOpen?e('div',{className:'phoneLookup'},
-          e('label',null,'Número de celular',e('input',{type:'tel',inputMode:'numeric',autoComplete:'tel',placeholder:'9XXXXXXXX o +51 9XXXXXXXX',maxLength:16,value:phoneLookup,onChange:event=>{
+          e('label',null,'Número de celular',e('input',{type:'tel',inputMode:'numeric',autoComplete:'tel',placeholder:'Ingresa el número',maxLength:16,value:phoneLookup,onChange:event=>{
             const value=event.target.value;
             const digits=value.replace(/\D/g,'');
             const normalized=digits.length===9&&digits.startsWith('9')?'51'+digits:digits.length===11&&digits.startsWith('51')?digits:'';
             const matches=normalized?clientList.filter(c=>String(c.phone||'').replace(/\D/g,'')===normalized):[];
             setPhoneLookup(value);setVoidTarget(null);setChosenClient(matches.length===1?matches[0].uid:'');
           }})),
-          e('small',{className:'phoneLookupHelp'},'Ingresa un número'),
-          lookupPhone?phoneMatches.length===1?e('p',{className:'notice',role:'status',style:{margin:'0'}},'Clienta identificada: '+(phoneMatches[0].displayName||'Clienta')+'.'):phoneMatches.length>1?e('div',{className:'phoneLookupMatches',role:'status'},e('p',{className:'tiny'},'Varias clientas comparten este número. Selecciona la correcta.'),phoneMatches.map(c=>e('button',{type:'button',className:'choice',key:c.uid,onClick:()=>{setChosenClient(c.uid);setVoidTarget(null)}},(c.displayName||'Clienta')+' · '+c.phone))):e('p',{className:'tiny',role:'status'},'No encontramos una clienta con ese celular. Revisa el número o usa el QR.'):phoneLookup.length?e('p',{className:'tiny',role:'status'},'Ingresa 9 dígitos empezando por 9, con o sin +51.'):null
+          lookupPhone?phoneMatches.length===1?e('p',{className:'notice',role:'status',style:{margin:'0'}},'Clienta identificada: '+(phoneMatches[0].displayName||'Clienta')+'.'):phoneMatches.length>1?e('div',{className:'phoneLookupMatches',role:'status'},e('p',{className:'tiny'},'Varias clientas comparten este número. Selecciona la correcta.'),phoneMatches.map(c=>e('button',{type:'button',className:'choice',key:c.uid,onClick:()=>{setChosenClient(c.uid);setVoidTarget(null)}},(c.displayName||'Clienta')+' · '+c.phone))):e('p',{className:'tiny',role:'status'},'No encontramos una clienta con ese celular. Revisa el número o usa el QR.'):null
         ):null,
         e('div',{className:'form'},
           activeClient?e('div',{className:'attendanceClientSummary'},
