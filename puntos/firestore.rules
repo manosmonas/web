@@ -126,33 +126,43 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if owns(uid)
         && request.resource.data.keys().hasAll(['displayName','email','photoURL','points','visits','createdAt','updatedAt','lastEventId','lastEventType'])
-        && request.resource.data.keys().hasOnly(['displayName','email','photoURL','points','visits','createdAt','updatedAt','lastEventId','lastEventType'])
+        && request.resource.data.keys().hasOnly(['displayName','email','phone','photoURL','points','visits','createdAt','updatedAt','lastEventId','lastEventType'])
         && request.resource.data.displayName is string
         && request.resource.data.email == request.auth.token.get('email', '')
         && request.resource.data.photoURL is string
+        && (!request.resource.data.keys().hasAny(['phone']) || (request.resource.data.phone is string && request.resource.data.phone == ''))
         && request.resource.data.points == 0
         && request.resource.data.visits == 0
         && request.resource.data.lastEventId == ''
         && request.resource.data.lastEventType == 'none'
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
-      allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['points','visits','updatedAt','lastEventId','lastEventType','redemptionCount'])
-        && request.resource.data.points is int
-        && request.resource.data.visits is int
-        && request.resource.data.points >= 0
-        && request.resource.data.visits >= 0
-        && request.resource.data.lastEventId is string
-        && request.resource.data.lastEventId.size() > 0
-        && request.resource.data.lastEventId.size() < 128
-        && request.resource.data.lastEventId != resource.data.lastEventId
+      allow update: if (
+        owns(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone','updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAny(['phone'])
+        && request.resource.data.phone is string
+        && request.resource.data.phone.matches('^[+]519[0-9]{8}$')
         && request.resource.data.updatedAt == request.time
-        && (request.resource.data.lastEventType == 'redemption'
-          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['redemptionCount']))
-        && ((request.resource.data.lastEventType == 'visit' && validVisitBalance(uid))
-          || (request.resource.data.lastEventType == 'redemption' && validRedeemBalance(uid))
-          || (request.resource.data.lastEventType == 'void' && validVoidBalance(uid)));
+      ) || (
+        isAdmin()
+                && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['points','visits','updatedAt','lastEventId','lastEventType','redemptionCount'])
+                && request.resource.data.points is int
+                && request.resource.data.visits is int
+                && request.resource.data.points >= 0
+                && request.resource.data.visits >= 0
+                && request.resource.data.lastEventId is string
+                && request.resource.data.lastEventId.size() > 0
+                && request.resource.data.lastEventId.size() < 128
+                && request.resource.data.lastEventId != resource.data.lastEventId
+                && request.resource.data.updatedAt == request.time
+                && (request.resource.data.lastEventType == 'redemption'
+                  || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['redemptionCount']))
+                && ((request.resource.data.lastEventType == 'visit' && validVisitBalance(uid))
+                  || (request.resource.data.lastEventType == 'redemption' && validRedeemBalance(uid))
+                  || (request.resource.data.lastEventType == 'void' && validVoidBalance(uid)))
+      );
       allow delete: if false;
     }
     function validBirthday() {
