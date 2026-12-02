@@ -1095,7 +1095,7 @@ try{
   const submitted=await db.collection('redemptions').add({userId:user.uid,rewardId:reward.id,status:'pending',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   setClientRequests(rows=>rows.some(r=>r.id===submitted.id)?rows:[...rows,{id:submitted.id,userId:user.uid,rewardId:reward.id,status:'pending'}]);
   setRewardToConfirm(null);
-  showNotice('¡Solicitud enviada! Tu premio quedó pendiente de aprobación de la jefa. No se han descontado puntos todavía.');
+  showNotice('¡Solicitud Enviada! En las próximas horas una representante de Manos Monas se pondrá en contacto contigo para agendar tu sesión. No se han descontado puntos todavía.');
 }catch(x){showError(x)}finally{setBusy(false)}
 }
 async function resolveReward(request,approve){
