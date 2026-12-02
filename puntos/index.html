@@ -263,6 +263,14 @@
 .phoneLookupMatches{display:grid;gap:7px}
 .phoneLookupMatches .tiny{margin:0}.phoneLookupHelp{margin:0;color:#927887;font-size:12px}.attendanceClientSummary{display:grid;justify-items:center;gap:7px;margin:8px 0;padding:16px 14px;border:1px solid #e8cfdf;border-radius:16px;background:linear-gradient(145deg,#fff7fb,#f6eaf3);text-align:center}.attendanceClientPhoto{width:58px;height:58px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 2px 8px #67405824}.attendanceClientName{font-size:17px;font-weight:800;color:#65445b}.attendanceClientBalance{font-size:14px;font-weight:750;color:#a54374}.attendanceClientVisits{font-size:12px;color:#927887}.scanQrButton{display:flex;align-items:center;justify-content:center;gap:9px}.scanQrButton svg{display:block;flex:0 0 20px}
 @media(max-width:520px){.attendanceLookupActions{grid-template-columns:1fr}}
+
+/* Revelar los controles de atención con una transición en ambos sentidos. */
+.attendanceAfterIdentify{max-height:0;overflow:hidden;opacity:0;transform:translateY(6px);visibility:hidden;pointer-events:none;transition:opacity .24s ease,transform .24s ease,max-height .32s ease,visibility 0s linear .32s}
+.attendanceAfterIdentify.isVisible{max-height:460px;opacity:1;transform:translateY(0);visibility:visible;pointer-events:auto;transition:opacity .24s ease,transform .24s ease,max-height .32s ease,visibility 0s}
+.attendanceClientSummary{animation:uiFadeIn .26s ease both}
+.notice,.clubFeedback,.clubDialog[open],.phoneLookupMatches{animation:uiFadeIn .24s ease both}
+@keyframes uiFadeIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.attendanceAfterIdentify,.attendanceAfterIdentify.isVisible{transition:none}.attendanceClientSummary,.notice,.clubFeedback,.clubDialog[open],.phoneLookupMatches{animation:none!important}}
 </style>
 <link rel="preload" as="image" href="./images/mona-loader.webp">
 <link rel="manifest" href="./manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"></head><body>
@@ -1387,15 +1395,17 @@ function adminView(){
           }})),
           lookupPhone?phoneMatches.length===1?e('p',{className:'notice',role:'status',style:{margin:'0'}},'Clienta identificada: '+(phoneMatches[0].displayName||'Clienta')+'.'):phoneMatches.length>1?e('div',{className:'phoneLookupMatches',role:'status'},e('p',{className:'tiny'},'Varias clientas comparten este número. Selecciona la correcta.'),phoneMatches.map(c=>e('button',{type:'button',className:'choice',key:c.uid,onClick:()=>{setChosenClient(c.uid);setVoidTarget(null)}},(c.displayName||'Clienta')+' · '+c.phone))):e('p',{className:'tiny',role:'status'},'No encontramos una clienta con ese celular. Revisa el número o usa el QR.'):null
         ),
-        e('div',{className:'form'},
+        e('div',{className:'attendanceAfterIdentify'+(activeClient?' isVisible':''),'aria-hidden':!activeClient},
           activeClient?e('div',{className:'attendanceClientSummary'},
             activeClient.photoURL?e('img',{className:'attendanceClientPhoto',src:activeClient.photoURL,alt:'Foto de '+(activeClient.displayName||'la clienta'),referrerPolicy:'no-referrer',onError:event=>{event.currentTarget.style.display='none'}}):null,
             e('div',{className:'attendanceClientName'},(activeClient.displayName||'Clienta').trim().split(/\s+/).slice(0,2).map(name=>name.charAt(0).toLocaleUpperCase('es-PE')+name.slice(1).toLocaleLowerCase('es-PE')).join(' ')),
             e('div',{className:'attendanceClientBalance'},'Saldo: '+(activeClient.points||0)+' puntos'),
             e('div',{className:'attendanceClientVisits'},'Visitas registradas: '+(activeClient.visits||0))
           ):null,
-          e('label',null,'Servicio realizado',e('select',{value:service,onChange:x=>setService(x.target.value)},SERVICES.map(x=>e('option',{key:x.id,value:x.id},x.name+' · +'+x.points+' puntos')))),
-          button('✓ Acreditar puntos',addVisit,'full',!clientList.length||!liveWrites||phoneLookupBlocked)
+          e('div',{className:'form'},
+            e('label',null,'Servicio realizado',e('select',{value:service,disabled:!activeClient,onChange:x=>setService(x.target.value)},SERVICES.map(x=>e('option',{key:x.id,value:x.id},x.name+' · +'+x.points+' puntos')))),
+            button('✓ Acreditar puntos',addVisit,'full',!activeClient||!clientList.length||!liveWrites||phoneLookupBlocked)
+          )
         )
       ),
       e('div',{className:'panel'},e('h3',null,'Resumen'),
