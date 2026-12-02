@@ -1461,7 +1461,7 @@ notificationsOpen&&(isDemo?demoEntered:!!user)?e(ClubDialog,{id:'club-notificati
 birthday.prompt&&!isAdmin&&!notificationsOpen?e(BirthdayInvite,{birthday}):null,
 visibleUnlock&&!birthday.prompt?e(UnlockMoment,{key:visibleUnlock.uid,moment:visibleUnlock,onClose:()=>setUnlockMoment(null),onView:viewUnlocked}):null,
 (phoneRequired||phoneEditing)?e(ClubDialog,{id:'phonePromptTitle',title:phoneRequired?'Completa tu perfil':'Actualizar celular',description:'Registra tu número para identificarte y coordinar tus citas. Tu correo seguirá sirviendo para ingresar rápidamente.',onDismiss:()=>{if(!phoneRequired)setPhoneEditing(false)}},
-e('label',{className:'phonePromptLabel'},'Número de celular',e('input',{type:'tel',inputMode:'numeric',autoComplete:'tel',autoFocus:true,placeholder:'+51 9XXXXXXXX',maxLength:16,value:phoneInput,onChange:event=>{setPhoneInput(event.target.value);setPhoneError('')},'aria-label':'Número de celular'})),
+e('label',{className:'phonePromptLabel'},'Número de celular',e('input',{type:'tel',inputMode:'numeric',autoComplete:'tel',autoFocus:true,placeholder:'Ingresa el número',maxLength:16,value:phoneInput,onChange:event=>{setPhoneInput(event.target.value);setPhoneError('')},'aria-label':'Número de celular'})),
 phoneError?e(ClubFeedback,{tone:'error',message:phoneError}):null,
 button('Guardar celular',savePhone,'full',!phoneInput.trim())):null,
 e('div',{className:'footer'},'Hecho con ♡ para Manos Monas Home Studio · San Juan de Lurigancho')));
