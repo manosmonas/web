@@ -261,7 +261,7 @@
 .phoneLookup{display:grid;gap:8px;padding:12px;border:1px solid #ecd9e4;border-radius:14px;background:#fff9fc;margin-bottom:12px}
 .phoneLookup label{display:grid;gap:6px;color:#846c7a;font-size:13px;font-weight:700}
 .phoneLookupMatches{display:grid;gap:7px}
-.phoneLookupMatches .tiny{margin:0}
+.phoneLookupMatches .tiny{margin:0}.phoneLookupHelp{margin:0;color:#927887;font-size:12px}.attendanceClientSummary{display:grid;justify-items:center;gap:7px;margin:8px 0;padding:16px 14px;border:1px solid #e8cfdf;border-radius:16px;background:linear-gradient(145deg,#fff7fb,#f6eaf3);text-align:center}.attendanceClientPhoto{width:58px;height:58px;border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 2px 8px #67405824}.attendanceClientName{font-size:17px;font-weight:800;color:#65445b}.attendanceClientBalance{font-size:14px;font-weight:750;color:#a54374}.attendanceClientVisits{font-size:12px;color:#927887}.scanQrButton{display:flex;align-items:center;justify-content:center;gap:9px}.scanQrButton svg{display:block;flex:0 0 20px}
 @media(max-width:520px){.attendanceLookupActions{grid-template-columns:1fr}}
 </style>
 <link rel="preload" as="image" href="./images/mona-loader.webp">
@@ -1030,7 +1030,7 @@ useEffect(()=>{
 const birthday=useBirthday(isDemo?'demo':user?.uid,isDemo,isDemo?(demoEntered&&!isAdmin):!!user&&!isAdmin&&adminStatus!=='comprobando'&&!adminStatus.startsWith('error'));
 const demoReserved=demoRequestsState.filter(row=>row.status==='pending').reduce((sum,row)=>sum+(REWARDS.find(r=>r.id===row.rewardId)?.points||0),0);
 const clientList=isDemo?[{...demoClientState,reservedPoints:demoReserved}]:clients;
-const activeClient=clientList.find(c=>c.uid===chosenClient)||clientList[0];
+const activeClient=clientList.find(c=>c.uid===chosenClient);
 
 const pointsReady=isDemo||profileStatus==='listo';
 const bootPending=loading||(!isDemo&&user&&db&&adminStatus==='comprobando');
@@ -1371,7 +1371,7 @@ function adminView(){
     e('div',{className:'adminGrid'},
       e('div',{className:'panel'},e('h3',null,'Registrar atención'),
         e('div',{className:'attendanceLookupActions'},
-          button('Escanear QR',()=>{setPhoneLookupOpen(false);setPhoneLookup('');setChosenClient('');setVoidTarget(null);setTab('qr')},'full'),
+          e('button',{type:'button',className:'button full scanQrButton',onClick:()=>{setPhoneLookupOpen(false);setPhoneLookup('');setChosenClient('');setVoidTarget(null);setTab('qr')}},e('svg',{viewBox:'0 0 24 24',width:20,height:20,fill:'currentColor','aria-hidden':true},e('path',{d:'M3 3h7v7H3V3zm2 2v3h3V5H5zm9-2h7v7h-7V3zm2 2v3h3V5h-3zM3 14h7v7H3v-7zm2 2v3h3v-3H5zm9-2h3v3h-3v-3zm4 0h3v3h-3v-3zm-4 4h3v3h-3v-3zm4 0h3v3h-3v-3z'})),e('span',null,'Escanear QR')),
           button(phoneLookupOpen?'Cerrar ingreso':'Ingresar celular',()=>{if(phoneLookupOpen){setPhoneLookupOpen(false);setPhoneLookup('')}else{setPhoneLookupOpen(true);setPhoneLookup('');setChosenClient('');setVoidTarget(null)}},'secondary full')
         ),
         phoneLookupOpen?e('div',{className:'phoneLookup'},
@@ -1382,13 +1382,16 @@ function adminView(){
             const matches=normalized?clientList.filter(c=>String(c.phone||'').replace(/\D/g,'')===normalized):[];
             setPhoneLookup(value);setVoidTarget(null);setChosenClient(matches.length===1?matches[0].uid:'');
           }})),
+          e('small',{className:'phoneLookupHelp'},'Ingresa un número'),
           lookupPhone?phoneMatches.length===1?e('p',{className:'notice',role:'status',style:{margin:'0'}},'Clienta identificada: '+(phoneMatches[0].displayName||'Clienta')+'.'):phoneMatches.length>1?e('div',{className:'phoneLookupMatches',role:'status'},e('p',{className:'tiny'},'Varias clientas comparten este número. Selecciona la correcta.'),phoneMatches.map(c=>e('button',{type:'button',className:'choice',key:c.uid,onClick:()=>{setChosenClient(c.uid);setVoidTarget(null)}},(c.displayName||'Clienta')+' · '+c.phone))):e('p',{className:'tiny',role:'status'},'No encontramos una clienta con ese celular. Revisa el número o usa el QR.'):phoneLookup.length?e('p',{className:'tiny',role:'status'},'Ingresa 9 dígitos empezando por 9, con o sin +51.'):null
         ):null,
         e('div',{className:'form'},
-          e('label',null,'Clienta',
-            e('select',{value:chosenClient||activeClient?.uid||'',onChange:x=>{setChosenClient(x.target.value);setVoidTarget(null)}},
-              clientList.length?clientList.map(c=>e('option',{key:c.uid,value:c.uid},c.displayName+' · '+(c.phone||c.email||'sin celular')+' · '+(c.points||0)+' pts')):e('option',{value:''},'No hay clientas registradas'))),
-          activeClient?e('div',{className:'notice',style:{margin:'8px 0',padding:'12px 14px'}},e('strong',null,'Saldo de la clienta: '+(activeClient.points||0)+' puntos'),e('div',{className:'tiny',style:{marginTop:5}},'Visitas registradas: '+(activeClient.visits||0))):null,
+          activeClient?e('div',{className:'attendanceClientSummary'},
+            activeClient.photoURL?e('img',{className:'attendanceClientPhoto',src:activeClient.photoURL,alt:'Foto de '+(activeClient.displayName||'la clienta'),referrerPolicy:'no-referrer',onError:event=>{event.currentTarget.style.display='none'}}):null,
+            e('div',{className:'attendanceClientName'},(activeClient.displayName||'Clienta').trim().split(/\\s+/).slice(0,2).map(name=>name.charAt(0).toLocaleUpperCase('es-PE')+name.slice(1).toLocaleLowerCase('es-PE')).join(' ')),
+            e('div',{className:'attendanceClientBalance'},'Saldo: '+(activeClient.points||0)+' puntos'),
+            e('div',{className:'attendanceClientVisits'},'Visitas registradas: '+(activeClient.visits||0))
+          ):null,
           e('label',null,'Servicio realizado',e('select',{value:service,onChange:x=>setService(x.target.value)},SERVICES.map(x=>e('option',{key:x.id,value:x.id},x.name+' · +'+x.points+' puntos')))),
           button('✓ Acreditar puntos',addVisit,'full',!clientList.length||!liveWrites||phoneLookupBlocked)
         )
