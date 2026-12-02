@@ -1184,7 +1184,12 @@ function rewardsView(){
     e('div',{className:'grid'},REWARDS.map(rewardCard)),e('p',{className:'rewardPhotoNote'},'Imágenes referenciales de los servicios.'),
     e('div',{className:'sectionTitle'},e('h2',null,'Tu actividad')),
     e('div',{className:'panel activityPanel'},
-      (activityExpanded?visibleVisits:visibleVisits.slice(0,2)).map(v=>{const cancelled=visibleClientVoids.find(c=>c.visitId===v.id);return e('div',{className:'listEntry',key:v.id},e('div',null,e('strong',null,v.serviceName),e('div',{className:'tiny'},ts(v.createdAt)),cancelled?e('div',{className:'tiny'},'Anulada: '+cancelled.reason):null),e('strong',{style:{color:cancelled?'#927887':'#a54475'}},cancelled?'Anulada':'+'+v.points+' pts'))}),
+      (activityExpanded?visibleVisits:visibleVisits.slice(0,2)).map(v=>{const cancelled=visibleClientVoids.find(c=>c.visitId===v.id);return e('div',{className:'listEntry',key:v.id},e('div',null,
+        e('strong',null,cancelled?v.serviceName:'Te realizaste '+({alisado:'un ',manicura:'una ',pedicura:'una '}[v.serviceId]||'')+v.serviceName+'.'),
+        cancelled?null:e('div',{style:{color:'#a54475'}},e('strong',null,'¡Ganaste '+v.points+' puntos!')),
+        e('div',{className:'tiny'},ts(v.createdAt)),
+        cancelled?e('div',{className:'tiny'},'Anulada: '+cancelled.reason):null),
+        cancelled?e('strong',{style:{color:'#927887'}},'Anulada'):null)}),
       !visibleVisits.length?e('div',{className:'empty'},'Aún no registramos servicios. Después de tu primera atención aparecerán aquí.'):null,
       visibleVisits.length>2?e('button',{type:'button',className:'activityMore','aria-expanded':activityExpanded,onClick:()=>setActivityExpanded(v=>!v)},activityExpanded?'Ver menos':'Ver más',e('span',{'aria-hidden':true},activityExpanded?'⌃':'⌄')):null)
   );
