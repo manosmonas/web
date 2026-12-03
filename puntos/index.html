@@ -281,6 +281,8 @@
 @media(max-width:520px){.mark{width:68px;height:68px;flex-basis:68px}.brand{gap:7px}.brandCopy h2{font-size:15px}.brandCopy .eyebrow{font-size:10px}.brandCopy .caption{font-size:11px}}
 /* Estado visible mientras se procesa la foto de perfil. */
 .photoSavingOverlay{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:20px;background:#392b3580;backdrop-filter:blur(3px)}.photoSavingCard{width:min(330px,100%);padding:25px 22px;border:1px solid #f0dce6;border-radius:20px;background:#fffafc;box-shadow:0 18px 55px #24151f55;text-align:center;display:grid;justify-items:center;gap:10px;color:#4b3442}.photoSavingCard p{margin:0;color:#927887;font-size:13px;line-height:1.5}.photoSpinner{width:34px;height:34px;border:3px solid #f0dce6;border-top-color:#a54374;border-radius:50%;animation:photo-spin .75s linear infinite}@keyframes photo-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.photoSpinner{animation:none;border-top-color:#a54374}}
+/* Transición breve al reconocer un QR y mostrar los datos de la clienta. */
+.qrScannerFrame{position:relative;overflow:hidden;border-radius:14px;background:#4b2a41;min-height:180px}.qrScannerFrame video{display:block;object-fit:cover}.qrScanLoading{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:12px;background:#4b2a41d9;color:#fff;font-size:15px}.attendanceClientSummary{animation:uiFadeIn .38s ease both}
 </style>
 <link rel="preload" as="image" href="./images/mona-loader.webp">
 <link rel="manifest" href="./manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"></head><body>
@@ -693,11 +695,12 @@ function MemberQr({uid,name,inline=false}){
 }
 function ScanMemberQr({clients,onMatch,onClose}){
  const [message,setMessage]=useState('Apunta al QR de la clienta.');
+ const [loading,setLoading]=useState(false);
  const video=useRef(null),latest=useRef(null);
  latest.current={clients,onMatch};
  useEffect(()=>{
-  let active=true,stream,timer;
-  const stop=()=>{if(stream)stream.getTracks().forEach(track=>track.stop());clearTimeout(timer)};
+  let active=true,stream,timer,handoffTimer;
+  const stop=()=>{if(stream)stream.getTracks().forEach(track=>track.stop());clearTimeout(timer);clearTimeout(handoffTimer)};
   async function start(){
    try{
     const decode=await loadQrLibrary('jsQR','https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js','sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx');
@@ -715,7 +718,7 @@ function ScanMemberQr({clients,onMatch,onClose}){
       const raw=decode(pixels.data,pixels.width,pixels.height)?.data;
       if(raw){
        const client=latest.current.clients.find(c=>raw===qrPrefix+encodeURIComponent(c.uid));
-       if(client){stop();latest.current.onMatch(client);return}
+       if(client){stop();setLoading(true);setMessage('Identificando clienta…');handoffTimer=setTimeout(()=>{if(!active)return;setLoading(false);latest.current.onMatch(client)},1500);return}
        setMessage('Este QR no corresponde a una clienta de la lista.');
       }
      }
@@ -729,7 +732,7 @@ function ScanMemberQr({clients,onMatch,onClose}){
  },[]);
  return e('section',{className:'panel qrCard'},
   e('h2',null,'Escanear QR'),
-  e('video',{ref:video,muted:true,playsInline:true,style:{width:'100%',maxHeight:320}}),
+  e('div',{className:'qrScannerFrame'},e('video',{ref:video,muted:true,playsInline:true,style:{width:'100%',maxHeight:320}}),loading?e('div',{className:'qrScanLoading',role:'status','aria-live':'polite'},e('span',{className:'photoSpinner','aria-hidden':true}),e('strong',null,'Identificando clienta…')):null),
   e('p',{role:'status'},message),
   e('button',{type:'button',className:'button secondary',onClick:onClose},'Volver a registrar atención'));
 
@@ -1576,7 +1579,7 @@ isDemo&&demoEntered?e('div',{className:'notice'},'Modo demostración · Ingreso 
 error&&!voidTarget&&!rewardToConfirm?e(ClubFeedback,{tone:'error',title:'Revisa la operación',message:error,floating:true,onDismiss:()=>setError('')}):null,
 notice?e(ClubFeedback,{tone:'success',message:notice,floating:true,onDismiss:()=>setNotice('')}):null,
 photoBusy?e('div',{className:'photoSavingOverlay',role:'status','aria-live':'polite'},e('div',{className:'photoSavingCard'},e('span',{className:'photoSpinner','aria-hidden':true}),e('strong',null,'Guardando tu foto'),e('p',null,'Un momento, luego volverás a tu perfil.'))):null,
-e('main',{className:'tabEntrance',key:tab},tab==='premios'?rewardsView():tab==='perfil'?profileView():tab==='qr'&&isAdmin?e(ScanMemberQr,{clients:clientList,onClose:()=>setTab('admin'),onMatch:c=>{setTab('admin');setChosenClient(c.uid);setVoidTarget(null);setError('');showNotice('Clienta seleccionada: '+(c.displayName||'Clienta')+'. Elige el servicio y confirma los puntos.')}}):tab==='qr'&&!isAdmin&&balanceUID?e(MemberQr,{key:balanceUID,uid:balanceUID,name:current?.displayName||'Clienta',inline:true}):tab==='reservas'?e(BookingPanel,{key:(isDemo?'demo':user?.uid)+'-'+isAdmin,admin:isAdmin,demo:isDemo,uid:user?.uid,clients:clientList,demoRows:demoReservations,setDemoRows:setDemoReservations}):isAdmin&&tab==='admin'?adminView():null),
+e('main',{className:'tabEntrance',key:tab},tab==='premios'?rewardsView():tab==='perfil'?profileView():tab==='qr'&&isAdmin?e(ScanMemberQr,{clients:clientList,onClose:()=>setTab('admin'),onMatch:c=>{setTab('admin');setChosenClient(c.uid);setVoidTarget(null);setError('');setNotice('')}}):tab==='qr'&&!isAdmin&&balanceUID?e(MemberQr,{key:balanceUID,uid:balanceUID,name:current?.displayName||'Clienta',inline:true}):tab==='reservas'?e(BookingPanel,{key:(isDemo?'demo':user?.uid)+'-'+isAdmin,admin:isAdmin,demo:isDemo,uid:user?.uid,clients:clientList,demoRows:demoReservations,setDemoRows:setDemoReservations}):isAdmin&&tab==='admin'?adminView():null),
 e('nav',{className:'nav','aria-label':'Navegación'},isAdmin?navButton('admin','Jefa','⚙️'):null,navButton('premios','Premios','🎁'),navButton('reservas','Reservas','🗓️'),balanceUID?navButton('qr',isAdmin?'Escanear QR':'Mi QR',''):null,navButton('perfil','Perfil',''))),
 notificationsOpen&&(isDemo?demoEntered:!!user)?e(ClubDialog,{id:'club-notifications-title',title:'Notificaciones',variant:'notificationDialog',onDismiss:dismissNotifications},
  e('button',{type:'button',className:'notificationDialogClose','aria-label':'Cerrar notificaciones',onClick:dismissNotifications,autoFocus:true},'×'),
