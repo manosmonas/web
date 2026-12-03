@@ -279,6 +279,8 @@
 .brandCopy .eyebrow{text-align:center}
 .loginBrand{width:136px;height:136px;object-fit:contain}
 @media(max-width:520px){.mark{width:68px;height:68px;flex-basis:68px}.brand{gap:7px}.brandCopy h2{font-size:15px}.brandCopy .eyebrow{font-size:10px}.brandCopy .caption{font-size:11px}}
+/* Estado visible mientras se procesa la foto de perfil. */
+.photoSavingOverlay{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:20px;background:#392b3580;backdrop-filter:blur(3px)}.photoSavingCard{width:min(330px,100%);padding:25px 22px;border:1px solid #f0dce6;border-radius:20px;background:#fffafc;box-shadow:0 18px 55px #24151f55;text-align:center;display:grid;justify-items:center;gap:10px;color:#4b3442}.photoSavingCard p{margin:0;color:#927887;font-size:13px;line-height:1.5}.photoSpinner{width:34px;height:34px;border:3px solid #f0dce6;border-top-color:#a54374;border-radius:50%;animation:photo-spin .75s linear infinite}@keyframes photo-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.photoSpinner{animation:none;border-top-color:#a54374}}
 </style>
 <link rel="preload" as="image" href="./images/mona-loader.webp">
 <link rel="manifest" href="./manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"></head><body>
@@ -1432,13 +1434,13 @@ async function handleProfilePhotoChange(event){
  if(!/^image\/(jpeg|png|webp)$/i.test(file.type)){setPhotoError('Elige una foto JPG, PNG o WebP.');return}
  if(file.size>12*1024*1024){setPhotoError('La foto debe pesar menos de 12 MB.');return}
  if(!user||!db||isDemo){setPhotoError('Inicia sesión para guardar tu foto de perfil.');return}
- setPhotoBusy(true);setPhotoError('');
+ setTab('perfil');setPhotoBusy(true);setPhotoError('');
  try{
   const photoURL=await resizeProfilePhoto(file);
   await db.collection('users').doc(user.uid).update({photoURL,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
   setProfile(previous=>previous?.uid===user.uid?{...previous,photoURL}:previous);
   setUser(previous=>previous?.uid===user.uid?{...previous,photoURL}:previous);
-  setNotice('Foto de perfil actualizada.');
+  setTab('perfil');setNotice('Foto de perfil actualizada.');
  }catch(error){console.error('No se pudo guardar la foto de perfil.',error?.code||error?.message||'error');setPhotoError(error?.code==='permission-denied'?'No se pudo guardar: falta publicar las reglas nuevas de Firestore.':'No se pudo guardar la foto. Inténtalo otra vez.')}
  finally{setPhotoBusy(false)}
 }
@@ -1573,6 +1575,7 @@ isDemo&&demoEntered?e('div',{className:'notice'},'Modo demostración · Ingreso 
 !isAdmin&&tab==='premios'?e(ClientPromoSwiper,{onExplore:()=>setTab('premios')}):null,
 error&&!voidTarget&&!rewardToConfirm?e(ClubFeedback,{tone:'error',title:'Revisa la operación',message:error,floating:true,onDismiss:()=>setError('')}):null,
 notice?e(ClubFeedback,{tone:'success',message:notice,floating:true,onDismiss:()=>setNotice('')}):null,
+photoBusy?e('div',{className:'photoSavingOverlay',role:'status','aria-live':'polite'},e('div',{className:'photoSavingCard'},e('span',{className:'photoSpinner','aria-hidden':true}),e('strong',null,'Guardando tu foto'),e('p',null,'Un momento, luego volverás a tu perfil.'))):null,
 e('main',{className:'tabEntrance',key:tab},tab==='premios'?rewardsView():tab==='perfil'?profileView():tab==='qr'&&isAdmin?e(ScanMemberQr,{clients:clientList,onClose:()=>setTab('admin'),onMatch:c=>{setTab('admin');setChosenClient(c.uid);setVoidTarget(null);setError('');showNotice('Clienta seleccionada: '+(c.displayName||'Clienta')+'. Elige el servicio y confirma los puntos.')}}):tab==='qr'&&!isAdmin&&balanceUID?e(MemberQr,{key:balanceUID,uid:balanceUID,name:current?.displayName||'Clienta',inline:true}):tab==='reservas'?e(BookingPanel,{key:(isDemo?'demo':user?.uid)+'-'+isAdmin,admin:isAdmin,demo:isDemo,uid:user?.uid,clients:clientList,demoRows:demoReservations,setDemoRows:setDemoReservations}):isAdmin&&tab==='admin'?adminView():null),
 e('nav',{className:'nav','aria-label':'Navegación'},isAdmin?navButton('admin','Jefa','⚙️'):null,navButton('premios','Premios','🎁'),navButton('reservas','Reservas','🗓️'),balanceUID?navButton('qr',isAdmin?'Escanear QR':'Mi QR',''):null,navButton('perfil','Perfil',''))),
 notificationsOpen&&(isDemo?demoEntered:!!user)?e(ClubDialog,{id:'club-notifications-title',title:'Notificaciones',variant:'notificationDialog',onDismiss:dismissNotifications},
