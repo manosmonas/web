@@ -1,9 +1,21 @@
-# Videos del carrusel
+# Medios del carrusel
 
-Coloca aquí los videos MP4 que se mostrarán en el carrusel de bienvenida del Club.
+Coloca los videos MP4 en esta carpeta y registra cada archivo en `carousel.json`. El carrusel muestra solo lo que figure en esa lista.
 
-Para incorporar un video al carrusel, agrega una diapositiva en `ClientPromoSwiper` de `puntos/index.html` usando una ruta como:
+Ejemplo de video:
 
-`video: '../assets/videos/mi-video.mp4'`
+```json
+[
+  {
+    "type": "video",
+    "src": "../assets/videos/mi-video.mp4",
+    "alt": "Trabajo de manicura",
+    "eyebrow": "Manicura",
+    "title": "Diseños hechos en el estudio",
+    "copy": "Inspírate para tu próxima visita.",
+    "gift": "💅"
+  }
+]
+```
 
-Los videos se reproducen en silencio, en línea y avanzan a la siguiente diapositiva al terminar. Mantén los MP4 optimizados para que la app cargue rápido.
+También puedes agregar diapositivas con `"type": "image"` y una ruta a una foto. Los videos se reproducen en silencio y al terminar pasan a la siguiente diapositiva.
