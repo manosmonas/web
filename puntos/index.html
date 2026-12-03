@@ -1442,7 +1442,6 @@ async function handleProfilePhotoChange(event){
   const photoURL=await resizeProfilePhoto(file);
   await db.collection('users').doc(user.uid).update({photoURL,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
   setProfile(previous=>previous?.uid===user.uid?{...previous,photoURL}:previous);
-  setUser(previous=>previous?.uid===user.uid?{...previous,photoURL}:previous);
   setTab('perfil');setNotice('Foto de perfil actualizada.');
  }catch(error){console.error('No se pudo guardar la foto de perfil.',error?.code||error?.message||'error');setPhotoError(error?.code==='permission-denied'?'No se pudo guardar: falta publicar las reglas nuevas de Firestore.':'No se pudo guardar la foto. Inténtalo otra vez.')}
  finally{setPhotoBusy(false)}
@@ -1567,7 +1566,7 @@ function navButton(id,label,icon){
       gift&&pendingPoints&&!selected?e('span',{className:'pointsAlert',role:'img','aria-label':'Tienes nuevos puntos'}):null,
       gift&&selected?e('span',{className:'giftSparkBurst',key:'spark-'+giftTap,'aria-hidden':true},[0,1,2,3,4,5].map(n=>e('i',{key:n,style:{'--n':n}},n%2?'✧':'✦'))):null),label);
 }
-if(bootPending)return null;
+if(bootPending)return e('div',{className:'page',role:'status'},e('div',{className:'shell',style:{minHeight:'100vh',display:'grid',placeItems:'center'}},e('div',{className:'photoSavingCard'},e('span',{className:'photoSpinner','aria-hidden':true}),e('strong',null,'Cargando tu perfil'),e('p',null,'Un momento, estamos actualizando tus datos.'))));
 return e('div',{className:'page'},e('div',{className:'shell'},e('header',{className:'top'},e('div',{className:'brand'},e('div',{className:'mark'},e('img',{src:'../assets/img/logo_final.png',alt:'Logo de Manos Monas',loading:'eager'})),e('div',{className:'brandCopy'},e('div',{className:'eyebrow'},'HOME STUDIO'))),e('div',{className:'toolbar',style:{alignItems:'center',justifyContent:'flex-end'}},(user||isDemo&&demoEntered)?e('button',{className:'headerAccount',onClick:()=>{setTab('perfil');setNotice('');setError('')},'aria-label':'Abrir mi perfil'},avatar(38)):null,isAdmin?e('span',{className:'chip'},isDemo?'◉ Demo':'✦ Jefa de salón'):null,
  (isDemo?demoEntered:!!user)?e('button',{ref:notificationTrigger,type:'button',className:'notificationTrigger','aria-label':pendingRedemptions?'Notificaciones, '+pendingRedemptions+' canjes pendientes':'Notificaciones','aria-haspopup':'dialog','aria-expanded':notificationsOpen,onClick:()=>setNotificationsOpen(true)},
   e('svg',{viewBox:'0 0 24 24',width:20,height:20,fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
