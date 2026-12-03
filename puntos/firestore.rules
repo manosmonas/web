@@ -146,8 +146,346 @@ service cloud.firestore {
             && request.resource.data.phone.matches('^[+]519[0-9]{8}$')))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['photoURL'])
           || (request.resource.data.photoURL is string
-            && request.resource.data.photoURL.size() <= 2048
-            && request.resource.data.photoURL.matches('^https://.*$')))
+            && ((request.resource.data.photoURL.size() <= 2048
+              && request.resource.data.photoURL.matches('^https://.*))
+        && request.resource.data.updatedAt == request.time
+      ) || (
+        isAdmin()
+                && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['points','visits','updatedAt','lastEventId','lastEventType','redemptionCount'])
+                && request.resource.data.points is int
+                && request.resource.data.visits is int
+                && request.resource.data.points >= 0
+                && request.resource.data.visits >= 0
+                && request.resource.data.lastEventId is string
+                && request.resource.data.lastEventId.size() > 0
+                && request.resource.data.lastEventId.size() < 128
+                && request.resource.data.lastEventId != resource.data.lastEventId
+                && request.resource.data.updatedAt == request.time
+                && (request.resource.data.lastEventType == 'redemption'
+                  || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['redemptionCount']))
+                && ((request.resource.data.lastEventType == 'visit' && validVisitBalance(uid))
+                  || (request.resource.data.lastEventType == 'redemption' && validRedeemBalance(uid))
+                  || (request.resource.data.lastEventType == 'void' && validVoidBalance(uid)))
+      );
+      allow delete: if false;
+    }
+    function validBirthday() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['day','month','year','updatedAt'])
+        && d.keys().hasOnly(['day','month','year','updatedAt'])
+        && d.day is int && d.month is int && d.year is int
+        && d.year >= 1900 && d.year <= request.time.year()
+        && d.month >= 1 && d.month <= 12
+        && d.day >= 1
+        && d.day <= (d.month == 2
+          ? (d.year % 4 == 0 && (d.year % 100 != 0 || d.year % 400 == 0) ? 29 : 28)
+          : ((d.month == 4 || d.month == 6 || d.month == 9 || d.month == 11) ? 30 : 31))
+        && (d.year < request.time.year()
+          || d.month < request.time.month()
+          || (d.month == request.time.month() && d.day <= request.time.day()))
+        && d.updatedAt == request.time;
+    }
+    match /birthdays/{uid} {
+      allow get: if owns(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if owns(uid) && (validBirthday() || (
+        request.resource.data.keys().hasAll(['skipped','updatedAt'])
+        && request.resource.data.keys().hasOnly(['skipped','updatedAt'])
+        && request.resource.data.skipped == true
+        && request.resource.data.updatedAt == request.time));
+      allow delete: if false;
+    }
+    match /visits/{id} {
+      allow get, list: if signedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasAll(['userId','serviceId','serviceName','points','createdAt','staffId','redemptionCount'])
+        && request.resource.data.keys().hasOnly(['userId','serviceId','serviceName','points','createdAt','staffId','redemptionCount'])
+        && request.resource.data.staffId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.userId is string
+        && request.resource.data.points == servicePoints(request.resource.data.serviceId)
+        && request.resource.data.points > 0
+        && request.resource.data.serviceName == serviceName(request.resource.data.serviceId)
+        && exists(userPath(request.resource.data.userId))
+        && getAfter(userPath(request.resource.data.userId)).data.lastEventId == id
+        && getAfter(userPath(request.resource.data.userId)).data.lastEventType == 'visit';
+      allow update, delete: if false;
+    }
+    match /voids/{id} {
+      allow get, list: if signedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasAll(['visitId','userId','points','reason','staffId','createdAt'])
+        && request.resource.data.keys().hasOnly(['visitId','userId','points','reason','staffId','createdAt'])
+        && request.resource.data.visitId is string
+        && request.resource.data.visitId.size() > 0
+        && request.resource.data.visitId.size() < 100
+        && id == 'void-' + request.resource.data.visitId
+        && request.resource.data.userId is string
+        && request.resource.data.staffId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 3
+        && request.resource.data.reason.size() <= 200
+        && request.resource.data.points is int
+        && request.resource.data.points > 0
+        && exists(visitPath(request.resource.data.visitId))
+        && get(visitPath(request.resource.data.visitId)).data.userId == request.resource.data.userId
+        && get(visitPath(request.resource.data.visitId)).data.points == request.resource.data.points
+        && get(userPath(request.resource.data.userId)).data.lastEventId != id
+        && getAfter(userPath(request.resource.data.userId)).data.lastEventId == id
+        && getAfter(userPath(request.resource.data.userId)).data.lastEventType == 'void';
+      allow update, delete: if false;
+    }
+    // La jefa gestiona las reservas. Cada clienta consulta sus propias citas.
+    function validReservation() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['userId','clientName','clientPhone','guest','staffId','service','date','start','end','notes','status','rescheduleRequested','createdAt','updatedAt'])
+        && d.keys().hasOnly(['userId','clientName','clientPhone','guest','staffId','service','date','start','end','notes','status','rescheduleRequested','createdAt','updatedAt','requestedAt'])
+        && d.userId is string
+        && d.clientName is string && d.clientName.size() <= 200
+        && d.guest is bool && d.clientPhone is string && d.clientPhone.size() <= 20
+        && (d.guest
+          ? d.userId == '' && d.clientName.size() > 0 && d.clientName.size() <= 100 && d.clientPhone.matches('^[0-9+() -]{7,20}$')
+          : d.userId.size() > 0 && exists(userPath(d.userId)) && d.clientPhone == '')
+        && (d.staffId == 'm1' || d.staffId == 'm2')
+        && (d.get('service', '') == 'Uñas' || d.get('service', '') == 'Pestañas' || d.get('service', '') == 'Cabello')
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.start is int && request.time < reservationMinute(d.date, d.start)
+        && d.end is int && d.start >= 900 && d.end <= 1320
+        && d.end - d.start >= 15 && d.end - d.start <= 420
+        && d.notes is string && d.notes.size() <= 500
+        && d.status == 'confirmed'
+        && d.rescheduleRequested is bool && d.updatedAt == request.time;
+    }
+    function reservationMinute(day, minute) {
+      let date = day.split('-');
+      let midnight = timestamp.date(int(date[0]), int(date[1]), int(date[2]));
+      return midnight + duration.value(minute + 300, 'm');
+    }
+    function reservationEnded(booking) {
+      return request.time >= reservationMinute(booking.date, booking.end);
+    }
+    function validReservationClose() {
+      let next = request.resource.data;
+      let fields = ['status','rescheduleRequested','updatedAt','closedAt','closedBy'];
+      return next.diff(resource.data).affectedKeys().hasOnly(fields)
+        && next.status in ['cancelled','completed']
+        && (next.status == 'cancelled' || reservationEnded(resource.data))
+        && next.rescheduleRequested == false
+        && next.closedBy == request.auth.uid
+        && next.closedAt == request.time
+        && next.updatedAt == request.time;
+    }
+    match /admins/{uid}/alerts/{id} {
+      allow get, list: if owns(uid) && isAdmin();
+      allow write: if false;
+    }
+    match /users/{uid}/reminders/{id} {
+      allow get, list: if owns(uid);
+      allow write: if false;
+    }
+    match /clubPushDevices/{id} { allow read, write: if false; }
+    match /reservations/{id} {
+      allow get, list: if signedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() && validReservation()
+        && request.resource.data.status == 'confirmed'
+        && request.resource.data.rescheduleRequested == false
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && resource.data.status == 'confirmed'
+        && (validReservationClose() || (validReservation()
+          && !reservationEnded(resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.rescheduleRequested == false));
+      allow delete: if false;
+    }
+    match /reservationDays/{day} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['slots'])
+        && request.resource.data.slots is list
+        && request.resource.data.slots.size() <= 120;
+      allow delete: if false;
+    }
+    match /redemptions/{id} {
+      allow get, list: if signedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      // Los canjes se procesan en transacciones de Cloud Functions.
+      allow create, update, delete: if false;
+    }
+  }
+}
+))
+              || (request.resource.data.photoURL.size() <= 200000
+                && request.resource.data.photoURL.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}))
+        && request.resource.data.updatedAt == request.time
+      ) || (
+        isAdmin()
+                && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['points','visits','updatedAt','lastEventId','lastEventType','redemptionCount'])
+                && request.resource.data.points is int
+                && request.resource.data.visits is int
+                && request.resource.data.points >= 0
+                && request.resource.data.visits >= 0
+                && request.resource.data.lastEventId is string
+                && request.resource.data.lastEventId.size() > 0
+                && request.resource.data.lastEventId.size() < 128
+                && request.resource.data.lastEventId != resource.data.lastEventId
+                && request.resource.data.updatedAt == request.time
+                && (request.resource.data.lastEventType == 'redemption'
+                  || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['redemptionCount']))
+                && ((request.resource.data.lastEventType == 'visit' && validVisitBalance(uid))
+                  || (request.resource.data.lastEventType == 'redemption' && validRedeemBalance(uid))
+                  || (request.resource.data.lastEventType == 'void' && validVoidBalance(uid)))
+      );
+      allow delete: if false;
+    }
+    function validBirthday() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['day','month','year','updatedAt'])
+        && d.keys().hasOnly(['day','month','year','updatedAt'])
+        && d.day is int && d.month is int && d.year is int
+        && d.year >= 1900 && d.year <= request.time.year()
+        && d.month >= 1 && d.month <= 12
+        && d.day >= 1
+        && d.day <= (d.month == 2
+          ? (d.year % 4 == 0 && (d.year % 100 != 0 || d.year % 400 == 0) ? 29 : 28)
+          : ((d.month == 4 || d.month == 6 || d.month == 9 || d.month == 11) ? 30 : 31))
+        && (d.year < request.time.year()
+          || d.month < request.time.month()
+          || (d.month == request.time.month() && d.day <= request.time.day()))
+        && d.updatedAt == request.time;
+    }
+    match /birthdays/{uid} {
+      allow get: if owns(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if owns(uid) && (validBirthday() || (
+        request.resource.data.keys().hasAll(['skipped','updatedAt'])
+        && request.resource.data.keys().hasOnly(['skipped','updatedAt'])
+        && request.resource.data.skipped == true
+        && request.resource.data.updatedAt == request.time));
+      allow delete: if false;
+    }
+    match /visits/{id} {
+      allow get, list: if signedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasAll(['userId','serviceId','serviceName','points','createdAt','staffId','redemptionCount'])
+        && request.resource.data.keys().hasOnly(['userId','serviceId','serviceName','points','createdAt','staffId','redemptionCount'])
+        && request.resource.data.staffId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.userId is string
+        && request.resource.data.points == servicePoints(request.resource.data.serviceId)
+        && request.resource.data.points > 0
+        && request.resource.data.serviceName == serviceName(request.resource.data.serviceId)
+        && exists(userPath(request.resource.data.userId))
+        && getAfter(userPath(request.resource.data.userId)).data.lastEventId == id
+        && getAfter(userPath(request.resource.data.userId)).data.lastEventType == 'visit';
+      allow update, delete: if false;
+    }
+    match /voids/{id} {
+      allow get, list: if signedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasAll(['visitId','userId','points','reason','staffId','createdAt'])
+        && request.resource.data.keys().hasOnly(['visitId','userId','points','reason','staffId','createdAt'])
+        && request.resource.data.visitId is string
+        && request.resource.data.visitId.size() > 0
+        && request.resource.data.visitId.size() < 100
+        && id == 'void-' + request.resource.data.visitId
+        && request.resource.data.userId is string
+        && request.resource.data.staffId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 3
+        && request.resource.data.reason.size() <= 200
+        && request.resource.data.points is int
+        && request.resource.data.points > 0
+        && exists(visitPath(request.resource.data.visitId))
+        && get(visitPath(request.resource.data.visitId)).data.userId == request.resource.data.userId
+        && get(visitPath(request.resource.data.visitId)).data.points == request.resource.data.points
+        && get(userPath(request.resource.data.userId)).data.lastEventId != id
+        && getAfter(userPath(request.resource.data.userId)).data.lastEventId == id
+        && getAfter(userPath(request.resource.data.userId)).data.lastEventType == 'void';
+      allow update, delete: if false;
+    }
+    // La jefa gestiona las reservas. Cada clienta consulta sus propias citas.
+    function validReservation() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['userId','clientName','clientPhone','guest','staffId','service','date','start','end','notes','status','rescheduleRequested','createdAt','updatedAt'])
+        && d.keys().hasOnly(['userId','clientName','clientPhone','guest','staffId','service','date','start','end','notes','status','rescheduleRequested','createdAt','updatedAt','requestedAt'])
+        && d.userId is string
+        && d.clientName is string && d.clientName.size() <= 200
+        && d.guest is bool && d.clientPhone is string && d.clientPhone.size() <= 20
+        && (d.guest
+          ? d.userId == '' && d.clientName.size() > 0 && d.clientName.size() <= 100 && d.clientPhone.matches('^[0-9+() -]{7,20}$')
+          : d.userId.size() > 0 && exists(userPath(d.userId)) && d.clientPhone == '')
+        && (d.staffId == 'm1' || d.staffId == 'm2')
+        && (d.get('service', '') == 'Uñas' || d.get('service', '') == 'Pestañas' || d.get('service', '') == 'Cabello')
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.start is int && request.time < reservationMinute(d.date, d.start)
+        && d.end is int && d.start >= 900 && d.end <= 1320
+        && d.end - d.start >= 15 && d.end - d.start <= 420
+        && d.notes is string && d.notes.size() <= 500
+        && d.status == 'confirmed'
+        && d.rescheduleRequested is bool && d.updatedAt == request.time;
+    }
+    function reservationMinute(day, minute) {
+      let date = day.split('-');
+      let midnight = timestamp.date(int(date[0]), int(date[1]), int(date[2]));
+      return midnight + duration.value(minute + 300, 'm');
+    }
+    function reservationEnded(booking) {
+      return request.time >= reservationMinute(booking.date, booking.end);
+    }
+    function validReservationClose() {
+      let next = request.resource.data;
+      let fields = ['status','rescheduleRequested','updatedAt','closedAt','closedBy'];
+      return next.diff(resource.data).affectedKeys().hasOnly(fields)
+        && next.status in ['cancelled','completed']
+        && (next.status == 'cancelled' || reservationEnded(resource.data))
+        && next.rescheduleRequested == false
+        && next.closedBy == request.auth.uid
+        && next.closedAt == request.time
+        && next.updatedAt == request.time;
+    }
+    match /admins/{uid}/alerts/{id} {
+      allow get, list: if owns(uid) && isAdmin();
+      allow write: if false;
+    }
+    match /users/{uid}/reminders/{id} {
+      allow get, list: if owns(uid);
+      allow write: if false;
+    }
+    match /clubPushDevices/{id} { allow read, write: if false; }
+    match /reservations/{id} {
+      allow get, list: if signedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() && validReservation()
+        && request.resource.data.status == 'confirmed'
+        && request.resource.data.rescheduleRequested == false
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && resource.data.status == 'confirmed'
+        && (validReservationClose() || (validReservation()
+          && !reservationEnded(resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.rescheduleRequested == false));
+      allow delete: if false;
+    }
+    match /reservationDays/{day} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['slots'])
+        && request.resource.data.slots is list
+        && request.resource.data.slots.size() <= 120;
+      allow delete: if false;
+    }
+    match /redemptions/{id} {
+      allow get, list: if signedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      // Los canjes se procesan en transacciones de Cloud Functions.
+      allow create, update, delete: if false;
+    }
+  }
+}
+)))))
         && request.resource.data.updatedAt == request.time
       ) || (
         isAdmin()
