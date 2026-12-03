@@ -1,1 +1,56 @@
-[]
+[
+  {
+    "type": "video",
+    "src": "../assets/videos/111326.mp4",
+    "alt": "Video de trabajos de Manos Monas Home Studio",
+    "eyebrow": "Trabajos del estudio",
+    "title": "Manos Monas Home Studio",
+    "copy": "Mira nuestros trabajos y servicios.",
+    "gift": "✨"
+  },
+  {
+    "type": "video",
+    "src": "../assets/videos/1130.mp4",
+    "alt": "Video de trabajos de Manos Monas Home Studio",
+    "eyebrow": "Trabajos del estudio",
+    "title": "Manos Monas Home Studio",
+    "copy": "Mira nuestros trabajos y servicios.",
+    "gift": "✨"
+  },
+  {
+    "type": "video",
+    "src": "../assets/videos/Manicura%20091126.mp4",
+    "alt": "Trabajo de manicura realizado en Manos Monas",
+    "eyebrow": "Manicura",
+    "title": "Diseños de manicura",
+    "copy": "Ideas para lucir unas manos hermosas.",
+    "gift": "💅"
+  },
+  {
+    "type": "video",
+    "src": "../assets/videos/Manicura%20171126%20BFriday.mp4",
+    "alt": "Trabajo de manicura de Black Friday",
+    "eyebrow": "Manicura",
+    "title": "Manicura para tu próxima salida",
+    "copy": "Diseños hechos en Manos Monas Home Studio.",
+    "gift": "💅"
+  },
+  {
+    "type": "video",
+    "src": "../assets/videos/alisados%200311.mp4",
+    "alt": "Trabajo de alisado realizado en Manos Monas",
+    "eyebrow": "Cabello",
+    "title": "Cabello suave y brillante",
+    "copy": "Conoce nuestros trabajos de alisado.",
+    "gift": "💇"
+  },
+  {
+    "type": "video",
+    "src": "../assets/videos/alisados%200411.mp4",
+    "alt": "Trabajo de alisado realizado en Manos Monas",
+    "eyebrow": "Cabello",
+    "title": "Cabello suave y brillante",
+    "copy": "Conoce nuestros trabajos de alisado.",
+    "gift": "💇"
+  }
+]
