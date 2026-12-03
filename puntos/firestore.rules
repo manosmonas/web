@@ -147,7 +147,9 @@ service cloud.firestore {
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['photoURL'])
           || (request.resource.data.photoURL is string
             && ((request.resource.data.photoURL.size() <= 2048
-              && request.resource.data.photoURL.matches('^https://.*))
+              && request.resource.data.photoURL.matches('^https://.*$'))
+              || (request.resource.data.photoURL.size() <= 200000
+                && request.resource.data.photoURL.matches('^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$')))))
         && request.resource.data.updatedAt == request.time
       ) || (
         isAdmin()
