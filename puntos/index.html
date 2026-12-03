@@ -1362,7 +1362,17 @@ function rewardsView(){
       visibleVisits.length>2?e('button',{type:'button',className:'activityMore','aria-expanded':activityExpanded,onClick:()=>setActivityExpanded(v=>!v)},activityExpanded?'Ver menos':'Ver más',e('span',{'aria-hidden':true},activityExpanded?'⌃':'⌄')):null)
   );
 }
-function avatar(size=58){const p=user?.photoURL||current?.photoURL||(user?.providerData||[]).find(x=>x?.photoURL)?.photoURL;const safeUrl=typeof p==='string'&&/^https:\/\//i.test(p)?p:null;return e('span',{className:'avatar',style:{width:size,height:size,fontSize:Math.round(size*.46)},'aria-label':safeUrl?'Foto de perfil':'Avatar de perfil'},'🐒',safeUrl?e('img',{src:safeUrl,alt:'Tu foto de perfil',referrerPolicy:'no-referrer',onError:ev=>{ev.currentTarget.style.display='none'}}):null)}
+function avatar(size=58){
+ const providers=Array.isArray(user?.providerData)?user.providerData:[];
+ const facebookPhoto=providers.find(x=>x?.providerId==='facebook.com')?.photoURL;
+ const candidates=[facebookPhoto,current?.photoURL,user?.photoURL,...providers.map(x=>x?.photoURL)]
+  .filter((url,index,all)=>typeof url==='string'&&/^https:\/\//i.test(url)&&all.indexOf(url)===index);
+ const safeUrl=candidates[0]||null;
+ return e('span',{className:'avatar',style:{width:size,height:size,fontSize:Math.round(size*.46)},'aria-label':safeUrl?'Foto de perfil':'Avatar de perfil'},'🐒',safeUrl?e('img',{src:safeUrl,alt:'Tu foto de perfil',referrerPolicy:'no-referrer',onError:ev=>{
+  const image=ev.currentTarget, next=Number(image.dataset.fallbackIndex||0)+1;
+  if(next<candidates.length){image.dataset.fallbackIndex=String(next);image.src=candidates[next]}else image.style.display='none';
+ }}):null)
+}
 function profileView(){
   const lastVisit=visibleVisits.find(v=>!visibleClientVoids.some(c=>c.visitId===v.id));
   const memberDate=current?.createdAt?.toDate?current.createdAt.toDate().toLocaleDateString('es-PE',{month:'long',year:'numeric'}):null;
