@@ -979,8 +979,37 @@ function ClientPromoSwiper({onExplore}){
 }
 function authProfilePhoto(authUser){
  const providers=Array.isArray(authUser?.providerData)?authUser.providerData:[];
- const photo=providers.find(item=>item.providerId==='facebook.com')?.photoURL||authUser?.photoURL||providers.find(item=>item.photoURL)?.photoURL||'';
+ const photo=authUser?.facebookPhotoURL||authUser?.photoURL||providers.find(item=>item.providerId==='facebook.com')?.photoURL||providers.find(item=>item.photoURL)?.photoURL||'';
  return typeof photo==='string'&&/^https:\/\//i.test(photo)?photo:'';
+}
+async function facebookPhotoFromResult(result){
+ const credential=firebase.auth.FacebookAuthProvider.credentialFromResult(result);
+ if(!credential?.accessToken)return '';
+ const params=new URLSearchParams({type:'large',redirect:'0',access_token:credential.accessToken});
+ const response=await fetch('https://graph.facebook.com/me/picture?'+params.toString(),{cache:'no-store'});
+ if(!response.ok)throw new Error('Facebook no entregó la foto de perfil.');
+ const payload=await response.json(),photo=payload?.data;
+ if(photo?.is_silhouette||typeof photo?.url!=='string'||!/^https:\/\//i.test(photo.url))return '';
+ return photo.url;
+}
+async function saveFacebookPhoto(result){
+ const photoURL=await facebookPhotoFromResult(result);
+ if(!photoURL)return false;
+ const account=result.user;
+ await account.updateProfile({photoURL});
+ setUser(previous=>previous?.uid===account.uid?{...previous,photoURL,facebookPhotoURL:photoURL}:{...account,facebookPhotoURL:photoURL});
+ setProfile(previous=>previous?.uid===account.uid?{...previous,photoURL}:previous);
+ if(db){
+  try{
+   const ref=db.collection('users').doc(account.uid);
+   await db.runTransaction(async transaction=>{
+    const existing=await transaction.get(ref),now=firebase.firestore.FieldValue.serverTimestamp();
+    if(existing.exists)transaction.update(ref,{photoURL,updatedAt:now});
+    else transaction.set(ref,{displayName:account.displayName||'Clienta',email:account.email||'',phone:'',photoURL,points:0,visits:0,lastEventId:'',lastEventType:'none',createdAt:now,updatedAt:now});
+   });
+  }catch(error){console.warn('La foto se cargó en la sesión, pero no se guardó en el perfil.',error?.code||'error')}
+ }
+ return true;
 }
 function App(){
 const [demoEntered,setDemoEntered]=useState(false),[demoProvider,setDemoProvider]=useState('Google');
@@ -1002,10 +1031,11 @@ const [rewardToConfirm,setRewardToConfirm]=useState(null);
 const [profileStatus,setProfileStatus]=useState('sin sesión');
 const [phoneInput,setPhoneInput]=useState(''),[phoneEditing,setPhoneEditing]=useState(false),[phoneError,setPhoneError]=useState('');
 const [giftTap,setGiftTap]=useState(0);
-const [activityExpanded,setActivityExpanded]=useState(false),[adminHistoryExpanded,setAdminHistoryExpanded]=useState(false);
+const [activityExpanded,setActivityExpanded]=useState(false),[adminHistoryExpanded,setAdminHistoryExpanded]=useState(false),[requestsExpanded,setRequestsExpanded]=useState(false);
 const [demoReservations,setDemoReservations]=useState([]);
 useEffect(()=>{setActivityExpanded(false)},[user?.uid,demoEntered,tab]);
 useEffect(()=>{setAdminHistoryExpanded(false)},[user?.uid,chosenClient,tab]);
+useEffect(()=>{setRequestsExpanded(false)},[user?.uid,demoEntered,tab]);
 useEffect(()=>{setNotificationsOpen(false)},[user?.uid,demoEntered,demoRole,admin]);
 useEffect(()=>{setPhoneInput(profile?.phone||'');setPhoneError('');setPhoneEditing(false)},[user?.uid,profile?.phone]);
 
@@ -1063,6 +1093,15 @@ useEffect(()=>{if(bootPending)return;const t=window.setTimeout(()=>window.monasB
 const balanceUID=isDemo?'demo':user?.uid;
 const actualBalance=pointsReady&&current&&Number.isFinite(current.points)?current.points:null;
 const ownRequests=visibleClientRequests.filter(x=>x.userId===(user?.uid||'demo'));
+const requestTimestamp=request=>{
+ const createdAt=request?.createdAt;
+ if(createdAt?.toDate)return createdAt.toDate().getTime();
+ if(Number.isFinite(createdAt?.seconds))return createdAt.seconds*1000;
+ const parsed=Date.parse(createdAt||'');
+ return Number.isFinite(parsed)?parsed:0;
+};
+const sortedOwnRequests=ownRequests.slice().sort((a,b)=>requestTimestamp(b)-requestTimestamp(a));
+const visibleOwnRequests=requestsExpanded?sortedOwnRequests:sortedOwnRequests.slice(0,3);
 const pendingRewards=ownRequests.filter(row=>row.status==='pending');
 const reservedPoints=Math.max(current?.reservedPoints||0,pendingRewards.reduce((sum,row)=>sum+(REWARDS.find(r=>r.id===row.rewardId)?.points||0),0));
 const availablePoints=Math.max(0,(current?.points||0)-reservedPoints);
@@ -1171,7 +1210,11 @@ async function login(provider='google'){
  try{
   const authProvider=facebook?new firebase.auth.FacebookAuthProvider():new firebase.auth.GoogleAuthProvider();
   if(facebook){authProvider.addScope('email');authProvider.addScope('public_profile')}
-  await auth.signInWithPopup(authProvider);
+  const result=await auth.signInWithPopup(authProvider);
+  if(facebook){
+   try{await saveFacebookPhoto(result)}
+   catch(photoError){console.warn('No se pudo obtener la foto de Facebook.',photoError?.code||'error')}
+  }
  }catch(error){
   if(attempt!==loginAttempt.current||auth.currentUser||['auth/popup-closed-by-user','auth/cancelled-popup-request','auth/user-cancelled'].includes(error?.code))return;
   const providerName=facebook?'Facebook':'Google';
@@ -1365,7 +1408,7 @@ function rewardsView(){
 function avatar(size=58){
  const providers=Array.isArray(user?.providerData)?user.providerData:[];
  const facebookPhoto=providers.find(x=>x?.providerId==='facebook.com')?.photoURL;
- const candidates=[facebookPhoto,current?.photoURL,user?.photoURL,...providers.map(x=>x?.photoURL)]
+ const candidates=[user?.facebookPhotoURL,user?.photoURL,current?.photoURL,facebookPhoto,...providers.map(x=>x?.photoURL)]
   .filter((url,index,all)=>typeof url==='string'&&/^https:\/\//i.test(url)&&all.indexOf(url)===index);
  const safeUrl=candidates[0]||null;
  return e('span',{className:'avatar',style:{width:size,height:size,fontSize:Math.round(size*.46)},'aria-label':safeUrl?'Foto de perfil':'Avatar de perfil'},'🐒',safeUrl?e('img',{src:safeUrl,alt:'Tu foto de perfil',referrerPolicy:'no-referrer',onError:ev=>{
@@ -1392,7 +1435,7 @@ function profileView(){
       e('div',{className:'profileActions'},button('Ver premios',()=>{setTab('premios');setNotice('');setError('')},'full'),!isAdmin&&!isDemo?button('Actualizar celular',()=>{setPhoneInput(current?.phone||'');setPhoneError('');setPhoneEditing(true)},'secondary full'):null,!isDemo?button('Cerrar sesión',logout,'secondary full'):null)
     ),
     e('div',{className:'sectionTitle'},e('h2',null,'Mis solicitudes')),
-    e('div',{className:'panel'},ownRequests.length?ownRequests.map(r=>e('div',{className:'listEntry',key:r.id},e('div',null,e('strong',null,REWARDS.find(z=>z.id===r.rewardId)?.name||r.rewardId),r.createdAt?e('div',{className:'tiny'},ts(r.createdAt)):null),e('span',{className:'pill request-'+r.status},r.status==='pending'?'Pendiente':r.status==='approved'?'Aprobada':'Rechazada'))):e('div',{className:'empty'},'Aún no tienes solicitudes de canje.'))
+    e('div',{className:'panel'},visibleOwnRequests.length?visibleOwnRequests.map(r=>e('div',{className:'listEntry',key:r.id},e('div',null,e('strong',null,REWARDS.find(z=>z.id===r.rewardId)?.name||r.rewardId),r.createdAt?e('div',{className:'tiny'},ts(r.createdAt)):null),e('span',{className:'pill request-'+r.status},r.status==='pending'?'Pendiente':r.status==='approved'?'Aprobada':'Rechazada'))):e('div',{className:'empty'},'Aún no tienes solicitudes de canje.'),sortedOwnRequests.length>3?e('button',{type:'button',className:'activityMore','aria-expanded':requestsExpanded,onClick:()=>setRequestsExpanded(value=>!value)},requestsExpanded?'Ver menos':'Ver más',e('span',{'aria-hidden':true},requestsExpanded?'⌃':'⌄')):null)
   );
 }
 
