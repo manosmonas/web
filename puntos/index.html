@@ -948,31 +948,34 @@ function BookingPanel({admin,demo,uid,clients,demoRows,setDemoRows}){
    past.length?e('details',{className:'panel bookingHistory'},e('summary',null,'Historial de reservas'+(admin&&past.some(b=>b.status==='confirmed')?' · Citas pendientes de cierre':'')),past.map(card)):null));
 }
 function ClientPromoSwiper({onExplore}){
- const slides=[
-  {image:'../assets/img/promo_gel.png',alt:'Diseño de manicura en tonos vino con brillo',eyebrow:'Trabajos del estudio',title:'Manos listas para celebrar',copy:'Ideas de manicura elegantes para tus momentos especiales.',gift:'✨'},
-  {image:'../assets/img/promo_rubber.png',alt:'Diseño de uñas con acabado prolijo',eyebrow:'Manicura',title:'Un acabado que se nota',copy:'Encuentra inspiración para tu próximo diseño.',gift:'💅'},
-  {image:'../assets/img/promo_pestanas.png',alt:'Servicio de pestañas realizado en el estudio',eyebrow:'Pestañas',title:'Una mirada para brillar',copy:'Descubre los servicios de belleza de Manos Monas.',gift:'👁️'},
-  {image:'../assets/img/promo_alisados3.png',alt:'Cabello liso y brillante',eyebrow:'Cabello',title:'Renueva tu look',copy:'Conoce nuestros trabajos y elige tu favorito.',gift:'💇'},
-  {image:'./images/rewards/manicura.webp',alt:'Manicura clásica, uno de los premios del Club',eyebrow:'Tus visitas suman',title:'Tu próxima manicura puede ser un regalo',copy:'Acumula puntos y acércate a tus premios favoritos.',gift:'🎁'},
-  {image:'./images/rewards/pedicura.webp',alt:'Pedicura clásica disponible como recompensa',eyebrow:'Especial Navidad',title:'Celebra con premios',copy:'Cada visita te acerca a una sorpresa del Club Monas.',gift:'🎄'}
- ];
+ const [slides,setSlides]=useState([]);
  const [active,setActive]=useState(0),[paused,setPaused]=useState(false);
  const touchStart=useRef(null);
- const slide=slides[active];
  useEffect(()=>{
-  if(paused||slide.video||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
-  const timer=window.setInterval(()=>{if(document.visibilityState==='visible')setActive(index=>(index+1)%slides.length)},4800);
-  return()=>window.clearInterval(timer);
- },[paused,slides.length,slide.video]);
- const go=step=>setActive(index=>(index+step+slides.length)%slides.length);
- return e('section',{className:'clientPromoSwiper','aria-label':'Trabajos, promociones y premios',onMouseEnter:()=>setPaused(true),onMouseLeave:()=>setPaused(false),onFocusCapture:()=>setPaused(true),onBlurCapture:ev=>{if(!ev.currentTarget.contains(ev.relatedTarget))setPaused(false)},onTouchStartCapture:ev=>{touchStart.current=ev.changedTouches[0].clientX;setPaused(true)},onTouchEndCapture:ev=>{if(touchStart.current!==null){const delta=ev.changedTouches[0].clientX-touchStart.current;if(Math.abs(delta)>42)go(delta<0?1:-1);touchStart.current=null;setPaused(false)}}},
+  let mounted=true;
+  fetch('../assets/videos/carousel.json',{cache:'no-cache'})
+   .then(response=>{if(!response.ok)throw new Error('No se pudo leer la lista del carrusel.');return response.json()})
+   .then(items=>{if(mounted)setSlides(Array.isArray(items)?items.filter(item=>item&&['image','video'].includes(item.type)&&typeof item.src==='string'):[])})
+   .catch(()=>{if(mounted)setSlides([])});
+  return()=>{mounted=false};
+ },[]);
+ const slide=slides[active]||null;
+ useEffect(()=>{if(!slides.length||active>=slides.length)setActive(0)},[slides.length,active]);
+ useEffect(()=>{
+  if(!slide||paused||slide.type==='video'||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+  const timer=window.setTimeout(()=>setActive(index=>(index+1)%slides.length),4800);
+  return()=>window.clearTimeout(timer);
+ },[paused,slides.length,active,slide?.type]);
+ const go=step=>{if(!slides.length)return;setActive(index=>(index+step+slides.length)%slides.length)};
+ if(!slide)return null;
+ return e('section',{className:'clientPromoSwiper','aria-label':'Trabajos y promociones',onMouseEnter:()=>setPaused(true),onMouseLeave:()=>setPaused(false),onFocusCapture:()=>setPaused(true),onBlurCapture:ev=>{if(!ev.currentTarget.contains(ev.relatedTarget))setPaused(false)},onTouchStartCapture:ev=>{touchStart.current=ev.changedTouches[0].clientX;setPaused(true)},onTouchEndCapture:ev=>{if(touchStart.current!==null){const delta=ev.changedTouches[0].clientX-touchStart.current;if(Math.abs(delta)>42)go(delta<0?1:-1);touchStart.current=null;setPaused(false)}}},
   e('div',{className:'promoSlide',role:'group','aria-roledescription':'diapositiva','aria-label':(active+1)+' de '+slides.length,key:active},
-   slide.video?e('video',{src:slide.video,autoPlay:true,muted:true,playsInline:true,preload:'metadata','aria-label':slide.alt,onEnded:()=>go(1),onError:()=>go(1)}):e('img',{src:slide.image,alt:slide.alt,loading:active===0?'eager':'lazy'}),
-   e('div',{className:'promoSlideCopy'},e('span',{className:'promoSlideEyebrow'},slide.gift,' ',slide.eyebrow),e('h2',null,slide.title),e('p',null,slide.copy),e('button',{type:'button',className:'promoSlideCTA',onClick:onExplore},'Ver premios')),
-   e('span',{className:'promoGift','aria-hidden':true},slide.gift)),
+   slide.type==='video'?e('video',{src:slide.src,autoPlay:true,muted:true,playsInline:true,preload:'metadata','aria-label':slide.alt||slide.title||'Video de Manos Monas',onEnded:()=>go(1),onError:()=>setSlides(items=>items.filter((_,index)=>index!==active))}):e('img',{src:slide.src,alt:slide.alt||slide.title||'Trabajo de Manos Monas',loading:active===0?'eager':'lazy'}),
+   e('div',{className:'promoSlideCopy'},e('span',{className:'promoSlideEyebrow'},slide.gift||'✨',' ',slide.eyebrow||''),e('h2',null,slide.title||''),e('p',null,slide.copy||''),e('button',{type:'button',className:'promoSlideCTA',onClick:onExplore},'Ver premios')),
+   slide.gift?e('span',{className:'promoGift','aria-hidden':true},slide.gift):null),
   e('button',{type:'button',className:'promoControl prev','aria-label':'Diapositiva anterior',onClick:()=>go(-1)},'‹'),
   e('button',{type:'button',className:'promoControl next','aria-label':'Siguiente diapositiva',onClick:()=>go(1)},'›'),
-  e('div',{className:'promoDots','aria-label':'Elegir diapositiva'},slides.map((item,index)=>e('button',{key:item.video||item.image,type:'button',className:'promoDot'+(active===index?' active':''),'aria-label':'Mostrar diapositiva '+(index+1),'aria-current':active===index?'true':undefined,onClick:()=>setActive(index)}))));
+  e('div',{className:'promoDots','aria-label':'Elegir diapositiva'},slides.map((item,index)=>e('button',{key:item.src,type:'button',className:'promoDot'+(active===index?' active':''),'aria-label':'Mostrar diapositiva '+(index+1),'aria-current':active===index?'true':undefined,onClick:()=>setActive(index)}))));
 }
 function authProfilePhoto(authUser){
  const providers=Array.isArray(authUser?.providerData)?authUser.providerData:[];
