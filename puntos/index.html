@@ -1167,7 +1167,7 @@ async function login(provider='google'){
  const facebook=provider==='facebook';
  try{
   const authProvider=facebook?new firebase.auth.FacebookAuthProvider():new firebase.auth.GoogleAuthProvider();
-  if(facebook)authProvider.addScope('email');
+  if(facebook){authProvider.addScope('email');authProvider.addScope('public_profile')}
   await auth.signInWithPopup(authProvider);
  }catch(error){
   if(attempt!==loginAttempt.current||auth.currentUser||['auth/popup-closed-by-user','auth/cancelled-popup-request','auth/user-cancelled'].includes(error?.code))return;
