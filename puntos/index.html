@@ -1109,6 +1109,7 @@ const requestTimestamp=request=>{
 const sortedOwnRequests=ownRequests.slice().sort((a,b)=>requestTimestamp(b)-requestTimestamp(a));
 const visibleOwnRequests=requestsExpanded?sortedOwnRequests:sortedOwnRequests.slice(0,3);
 const pendingRewards=ownRequests.filter(row=>row.status==='pending');
+const remainingRewards=REWARDS.filter(r=>!pendingRewards.some(row=>row.rewardId===r.id));
 const reservedPoints=Math.max(current?.reservedPoints||0,pendingRewards.reduce((sum,row)=>sum+(REWARDS.find(r=>r.id===row.rewardId)?.points||0),0));
 const availablePoints=Math.max(0,(current?.points||0)-reservedPoints);
 const activeReward=REWARDS.filter(r=>availablePoints<r.points&&!pendingRewards.some(row=>row.rewardId===r.id)).sort((a,b)=>a.points-b.points)[0];
@@ -1371,7 +1372,6 @@ function rewardsView(){
   const totalShown=pointsReady?Math.max(0,animatedPoints??pts):0;
   const shown=Math.max(0,totalShown-reservedPoints);
   const achieved=!reservedPoints&&celebration?.goalId?REWARDS.find(r=>r.id===celebration.goalId):null;
-  const remainingRewards=REWARDS.filter(r=>!pendingRewards.some(row=>row.rewardId===r.id));
   const goal=achieved||activeReward||remainingRewards[remainingRewards.length-1]||REWARDS[REWARDS.length-1];
   const allUnlocked=pointsReady&&!activeReward;
   const progress=pointsReady?Math.min(100,Math.max(0,shown/goal.points*100)):0;
