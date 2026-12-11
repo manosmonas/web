@@ -14,14 +14,14 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
     }
     function servicePoints(serviceId) {
-      return serviceId == 'manicura' ? 50
-        : serviceId == 'pedicura' ? 50
-        : serviceId == 'extensiones-pestanas' ? 50
+      return serviceId == 'manicura' ? 40
+        : serviceId == 'pedicura' ? 40
+        : serviceId == 'extensiones-pestanas' ? 40
         : serviceId == 'pestanas-1x1' ? 30
         : serviceId == 'peinados' ? 40
-        : serviceId == 'facial' ? 50
-        : serviceId == 'alisado-termoactivo' ? 100
-        : serviceId == 'alisado-organico' ? 200 : -1;
+        : serviceId == 'facial' ? 40
+        : serviceId == 'alisado-termoactivo' ? 70
+        : serviceId == 'alisado-organico' ? 150 : -1;
     }
     function serviceName(serviceId) {
       return serviceId == 'manicura' ? 'Manicura'

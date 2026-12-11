@@ -335,14 +335,14 @@ if(typeof React==='undefined'||typeof ReactDOM==='undefined'||typeof firebase===
 const e=React.createElement,{useState,useEffect,useRef}=React;
 const REWARDS=[{id:'manicura',name:'Manicura',points:250,emoji:'💅'},{id:'pedicura',name:'Pedicura',points:250,emoji:'🦶'},{id:'lifting',name:'Lifting de pestañas',points:200,emoji:'👁️'},{id:'laminado-cejas',name:'Laminado de cejas',points:200,emoji:'✨'},{id:'limpieza-facial',name:'Limpieza facial',points:300,emoji:'🧖‍♀️'},{id:'depilacion-hindu',name:'Depilación hindú',points:50,emoji:'🌸'},{id:'alisado',name:'Descuento 50% alisado orgánico',points:750,emoji:'💆‍♀️'}];
 const SERVICES=[
-  {id:'manicura',name:'Manicura',points:50},
-  {id:'pedicura',name:'Pedicura',points:50},
-  {id:'extensiones-pestanas',name:'Extensiones de pestañas',points:50},
+  {id:'manicura',name:'Manicura',points:40},
+  {id:'pedicura',name:'Pedicura',points:40},
+  {id:'extensiones-pestanas',name:'Extensiones de pestañas',points:40},
   {id:'pestanas-1x1',name:'Pestañas 1x1',points:30},
   {id:'peinados',name:'Peinados',points:40},
-  {id:'facial',name:'Facial',points:50},
-  {id:'alisado-termoactivo',name:'Alisado termoactivo',points:100},
-  {id:'alisado-organico',name:'Alisado orgánico',points:200}
+  {id:'facial',name:'Facial',points:40},
+  {id:'alisado-termoactivo',name:'Alisado termoactivo',points:70},
+  {id:'alisado-organico',name:'Alisado orgánico',points:150}
 ];
 const configured=!!(window.MANOS_MONAS_FIREBASE.apiKey&&window.MANOS_MONAS_FIREBASE.projectId);
 let auth=null,db=null;
