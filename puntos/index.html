@@ -1072,20 +1072,22 @@ useEffect(()=>{
   pointsAudio.current=null;
  };
 },[]);
-function playCoinSound(index){
- const audio=pointsAudio.current;
- if(audio?.state!=='running')return;
- const at=audio.currentTime;
+function playPointsTone(audio,frequency,at,duration,peak){
  const ring=audio.createOscillator(),volume=audio.createGain();
  ring.type='sine';
- ring.frequency.setValueAtTime([1174.66,1567.98,1975.53][index],at);
+ ring.frequency.setValueAtTime(frequency,at);
  volume.gain.setValueAtTime(.001,at);
- volume.gain.exponentialRampToValueAtTime(.12,at+.008);
- volume.gain.exponentialRampToValueAtTime(.001,at+.18);
+ volume.gain.exponentialRampToValueAtTime(peak,at+.008);
+ volume.gain.exponentialRampToValueAtTime(.001,at+duration);
  ring.connect(volume).connect(audio.destination);
  ring.onended=()=>{ring.disconnect();volume.disconnect()};
  ring.start(at);
- ring.stop(at+.18);
+ ring.stop(at+duration);
+}
+function playCoinSound(index){
+ const audio=pointsAudio.current;
+ if(audio?.state!=='running')return;
+ playPointsTone(audio,[1174.66,1567.98,1975.53][index],audio.currentTime,.18,.12);
 }
 
 const liveWrites=window.MANOS_MONAS_ENABLE_WRITES===true;
@@ -1222,6 +1224,17 @@ useEffect(()=>{
 const pendingGain=seenBalance?.uid===balanceUID&&actualBalance!==null?Math.max(0,actualBalance-seenBalance.points):0;
 const pendingPoints=pendingGain>0;
 const visibleUnlock=unlockMoment?.uid===balanceUID&&rewardsVisible?unlockMoment:null;
+const lastSoundedUnlock=useRef(null);
+useEffect(()=>{
+ const audio=pointsAudio.current;
+ if(!visibleUnlock||lastSoundedUnlock.current===visibleUnlock||audio?.state!=='running')return;
+ lastSoundedUnlock.current=visibleUnlock;
+ const start=audio.currentTime+.18;
+ // Deja terminar la última moneda antes de la melodía del premio.
+ [523.25,659.25,783.99,1046.5].forEach((frequency,index)=>{
+  playPointsTone(audio,frequency,start+index*.1,.28,.13);
+ });
+},[visibleUnlock]);
 function viewUnlocked(id){setUnlockMoment(null);setTab('premios');window.requestAnimationFrame(()=>document.getElementById('reward-'+id)?.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'}))}
 const showError=x=>{setError(clubError(x));setNotice('')};const showNotice=x=>{setNotice(x);setError('')};
 useEffect(()=>{if(!auth||isDemo){setLoading(false);return}const unsub=auth.onAuthStateChanged(u=>{setUser(u);setUnlockMoment(null);setAnimatedPoints(null);setCelebration(null);setProfileFresh(false);setTab(new URLSearchParams(location.search).get('tab')==='reservas'?'reservas':'premios');setProfile(null);setProfileStatus(u?'cargando':'sin sesión');setLoading(false);setAdmin(false);setAdminStatus('comprobando');setClients([]);setVisits([]);setClientRequests([]);setAdminRequests([]);setClientVoids([]);setAdminVisits([]);setAdminVoids([]);setVoidTarget(null);setVoidReason('');setRewardToConfirm(null)});return unsub},[isDemo]);
