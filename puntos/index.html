@@ -440,7 +440,11 @@ function reminderCopy(message,today){
  const time=bookingTimeLabel(message.start).replace('a. m.','a.m.').replace('p. m.','p.m.');
  return {title:'¡Tienes una Cita Programada!',body:label+' '+time};
 }
-function ClubNotifications({uid,demo,admin,demoRequests,clientName,pointsProgress,pointsGoal,pointsReady}){
+function activityTime(row){
+ const date=row.createdAt;
+ return date?.toMillis?.()??date?.toDate?.().getTime()??0;
+}
+function ClubNotifications({uid,demo,admin,demoRequests,clientName,pointsProgress,pointsGoal,pointsReady,visits,voids}){
  const [messages,setMessages]=useState(null),[loadFailed,setLoadFailed]=useState(false),[status,setStatus]=useState(''),[failed,setFailed]=useState(false);
  const [enabled,setEnabled]=useState(false),[working,setWorking]=useState('');
  const diagnostics=!demo&&new URLSearchParams(location.search).get('diagnostico')==='push';
@@ -530,15 +534,17 @@ function ClubNotifications({uid,demo,admin,demoRequests,clientName,pointsProgres
  }
  const canActivate=demo||Boolean(window.MANOS_MONAS_VAPID_KEY);
  const today=limaDayFormat.format(new Date());
- const history=demo
-  ?admin?demoRequests.slice(0,20).map(r=>({id:r.id,kind:'redemption',clientName,rewardName:REWARDS.find(item=>item.id===r.rewardId)?.name||'un servicio'})):(enabled?[{id:'demo-points',kind:'points',points:30},
-   {id:'demo-two-hours',kind:'twoHours',date:today,start:1080},
-   {id:'demo-morning',kind:'morning',date:today,start:1080}]:[])
-  :messages;
+ const cancelled=new Set(voids.map(row=>row.visitId));
+ const credited=admin?[]:visits.filter(row=>!cancelled.has(row.id)&&Number.isSafeInteger(row.points)&&row.points>0)
+  .map(row=>({id:'points-'+row.id,kind:'points',points:row.points,createdAt:row.createdAt}));
+ const otherNotices=demo
+  ?admin?demoRequests.map(r=>({id:r.id,kind:'redemption',clientName,rewardName:REWARDS.find(item=>item.id===r.rewardId)?.name||'un servicio'}))
+   :enabled?[{id:'demo-two-hours',kind:'twoHours',date:today,start:1080},{id:'demo-morning',kind:'morning',date:today,start:1080}]:[]
+  :(messages||[]).filter(row=>admin||row.kind!=='points');
+ const history=[...credited,...otherNotices].sort((a,b)=>activityTime(b)-activityTime(a)).slice(0,20);
  return e('div',{className:'notificationCenter'},
   e('div',{className:'notificationHistory','aria-label':'Avisos recientes'},
-   loadFailed?e(ClubFeedback,{tone:'error',message:'No pudimos cargar tus avisos. Vuelve a abrir esta ventana para reintentar.'}):
-   history===null?e('p',{className:'tiny',role:'status'},'Cargando avisos…'):
+   loadFailed?e(ClubFeedback,{tone:'error',message:'No pudimos cargar todos tus avisos. Vuelve a abrir esta ventana para reintentar.'}):null,
    history.length?e('ul',{className:'notificationList'},history.map(m=>{
     const {title,body}=reminderCopy(m,today);
     const progress=pointsGoal&&pointsReady?Math.min(100,Math.max(0,pointsProgress/pointsGoal.points*100)):0;
@@ -549,7 +555,8 @@ function ClubNotifications({uid,demo,admin,demoRequests,clientName,pointsProgres
        e('div',{className:'notificationProgressHeader'},e('span',null,'Hacia '+pointsGoal.name),e('span',{className:'goalPercent'},pointsReady?percent+'%':'…')),
        e('div',{className:'goalTrack',role:'progressbar','aria-label':'Progreso hacia '+pointsGoal.name,'aria-valuemin':0,'aria-valuemax':pointsGoal.points,'aria-valuenow':pointsReady?Math.min(pointsGoal.points,pointsProgress):0,'aria-valuetext':pointsReady?percent+'% completado':'Cargando progreso'},e('div',{className:'goalFill',style:{width:progress+'%'}},e('div',{className:'goalSheen'}),progress>0?e('span',{className:'goalTip'}):null)),
        e('small',null,pointsReady?Math.max(0,pointsGoal.points-pointsProgress).toLocaleString('es-PE')+' puntos para tu premio':'Cargando tu progreso…')):null));
-   })):e('p',{className:'tiny'},'Todavía no tienes avisos.')),
+   })):loadFailed?null:!demo&&messages===null?e('p',{className:'tiny',role:'status'},'Cargando avisos…'):
+    e('p',{className:'tiny'},'Todavía no tienes avisos.')),
   canActivate?e('section',{className:'notificationPreferences','aria-labelledby':'notificationPreferencesTitle'},
    e('h3',{id:'notificationPreferencesTitle'},admin?'Avisos de canje':'Recordatorios'),
    enabled?e('p',{className:'notificationEnabled'},'✓ Avisos activados en este dispositivo'):
@@ -1047,13 +1054,46 @@ useEffect(()=>{setPhoneInput(profile?.phone||'');setPhoneError('');setPhoneEditi
 
 const [animatedPoints,setAnimatedPoints]=useState(null),[celebration,setCelebration]=useState(null);
 const [unlockMoment,setUnlockMoment]=useState(null);
+const pointsAudio=useRef(null);
+useEffect(()=>{
+ const Audio=window.AudioContext||window.webkitAudioContext;
+ if(!Audio)return;
+ function enableAudio(event){
+  if(!event.isTrusted)return;
+  try{
+   pointsAudio.current??=new Audio();
+   if(pointsAudio.current.state!=='running')pointsAudio.current.resume().catch(()=>{});
+  }catch(_){}
+ }
+ document.addEventListener('click',enableAudio,true);
+ return()=>{
+  document.removeEventListener('click',enableAudio,true);
+  pointsAudio.current?.close().catch(()=>{});
+  pointsAudio.current=null;
+ };
+},[]);
+function playCoinSound(index){
+ const audio=pointsAudio.current;
+ if(audio?.state!=='running')return;
+ const at=audio.currentTime;
+ const ring=audio.createOscillator(),volume=audio.createGain();
+ ring.type='sine';
+ ring.frequency.setValueAtTime([1174.66,1567.98,1975.53][index],at);
+ volume.gain.setValueAtTime(.001,at);
+ volume.gain.exponentialRampToValueAtTime(.12,at+.008);
+ volume.gain.exponentialRampToValueAtTime(.001,at+.18);
+ ring.connect(volume).connect(audio.destination);
+ ring.onended=()=>{ring.disconnect();volume.disconnect()};
+ ring.start(at);
+ ring.stop(at+.18);
+}
 
 const liveWrites=window.MANOS_MONAS_ENABLE_WRITES===true;
 const isDemo=!configured||new URLSearchParams(window.location.search).has('demo');
 useEffect(()=>{if(isDemo||!user||!window.MANOS_MONAS_VAPID_KEY)return;let unsub;try{if(firebase.messaging.isSupported())unsub=firebase.messaging().onMessage(payload=>{try{if(localStorage.getItem('monas-push-uid')!==user.uid)return;const {title,body}=payload.notification||{};
  if(payload.data?.kind==='redemption'){if(admin)setNotice([title,body].filter(Boolean).join(' '));return}
+ if(payload.data?.kind==='points')return;
  if(payload.data?.kind==='appointment')setNotice([title,body].filter(Boolean).join(' '));
- else if(payload.data?.kind==='points')setNotice(title||'Ganaste puntos en Manos Monas Club.');
  else setNotice(body||'Tienes un recordatorio de tu cita en Club Monas.')}catch(_){}})}catch(_){}return()=>unsub?.()},[isDemo,user?.uid,admin]);
 const canVoid=isDemo||liveWrites;
 const current=isDemo?demoClientState:(user?(profile?.uid===user.uid?profile:{uid:user.uid,displayName:user.displayName||'Clienta',email:user.email||'',photoURL:user.photoURL||'',points:null,visits:null}):null);
@@ -1120,7 +1160,8 @@ const [seenBalance,setSeenBalance]=useState(null),[profileFresh,setProfileFresh]
 const [pageVisible,setPageVisible]=useState(document.visibilityState!=='hidden');
 const seenRef=useRef(null);
 useEffect(()=>{const change=()=>setPageVisible(document.visibilityState!=='hidden');document.addEventListener('visibilitychange',change);return()=>document.removeEventListener('visibilitychange',change)},[]);
-const rewardsVisible=tab==='premios'&&pageVisible&&!bootPending&&!rewardToConfirm&&!notificationsOpen&&(isDemo?demoEntered:!!user);
+const canShowPoints=!isAdmin&&pageVisible&&!bootPending&&!rewardToConfirm&&!notificationsOpen&&!phoneRequired&&!phoneEditing&&!birthday.prompt&&(isDemo?demoEntered:!!user);
+const rewardsVisible=tab==='premios'&&canShowPoints;
 useEffect(()=>{
   if(!balanceUID||actualBalance===null||!(isDemo||profileFresh)){return}
   const key='monas-seen-points-v1-'+balanceUID;
@@ -1128,17 +1169,15 @@ useEffect(()=>{
   if(!seen||seen.uid!==balanceUID){
     let stored=null;
     if(!isDemo){try{const raw=localStorage.getItem(key);if(raw!==null&&/^\d+$/.test(raw))stored=Number(raw)}catch(_){}}
-    const first=stored===null&&!isDemo;
-    seen={uid:balanceUID,points:stored??(isDemo?actualBalance:0),first};
-    seenRef.current=seen;setSeenBalance({...seen});
+    remember(stored??actualBalance);
   }
   function remember(points){
-    seen={uid:balanceUID,points,first:false};seenRef.current=seen;setSeenBalance({...seen});
+    seen={uid:balanceUID,points};seenRef.current=seen;setSeenBalance({...seen});
     if(!isDemo){try{localStorage.setItem(key,String(points))}catch(_){}}
   }
   const before=seen.points;
   if(actualBalance<=before){
-    if(actualBalance<before||seen.first)remember(actualBalance);
+    if(actualBalance<before)remember(actualBalance);
     setAnimatedPoints(actualBalance);setCelebration(null);return;
   }
   if(!rewardsVisible){setAnimatedPoints(actualBalance);setCelebration(null);return}
@@ -1147,7 +1186,7 @@ useEffect(()=>{
   const goal=crossed[crossed.length-1]||REWARDS.find(r=>actualBalance<r.points)||REWARDS[REWARDS.length-1];
   const count=9;
   setAnimatedPoints(before);
-  setCelebration({gain,from:before,to:actualBalance,first:seen.first,unlocked:crossed.map(r=>r.id),name:crossed[crossed.length-1]?.name||null,goalId:goal.id,complete:false,count});
+  setCelebration({gain,from:before,to:actualBalance,unlocked:crossed.map(r=>r.id),name:crossed[crossed.length-1]?.name||null,goalId:goal.id,complete:false,count});
   let frame=0,hide=0,started=null;
   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const card=document.querySelector('.pointsCard');
@@ -1158,8 +1197,10 @@ useEffect(()=>{
     if(crossed.length)setUnlockMoment(old=>({uid:balanceUID,ids:[...new Set([...(old?.uid===balanceUID?old.ids:[]),...crossed.map(r=>r.id)])]}));
     hide=window.setTimeout(()=>setCelebration(null),crossed.length?2600:1600);
   }
-  if(reduced||!window.requestAnimationFrame){complete()}
+  if(reduced||!window.requestAnimationFrame){playCoinSound(1);complete()}
   else {
+    let nextNote=0;
+    const noteTimes=[910,1310,1710];
     // Las monedas llegan una por una (560 ms de vuelo, 100 ms entre ellas).
     // El contador y la barra se actualizan a medida que van aterrizando.
     const tick=now=>{
@@ -1168,17 +1209,22 @@ useEffect(()=>{
       const landed=Math.max(0,Math.min(count,(elapsed-910)/100+1));
       const value=Math.round(before+gain*landed/count);
       setAnimatedPoints(value);
+      if(nextNote<noteTimes.length&&elapsed>=noteTimes[nextNote]){
+        playCoinSound(nextNote);
+        while(nextNote<noteTimes.length&&elapsed>=noteTimes[nextNote])nextNote++;
+      }
       if(elapsed<1710)frame=window.requestAnimationFrame(tick);else complete();
     };
     frame=window.requestAnimationFrame(tick);
   }
   return()=>{if(frame)window.cancelAnimationFrame(frame);if(hide)window.clearTimeout(hide)};
 },[balanceUID,actualBalance,profileFresh,isDemo,rewardsVisible]);
-const pendingPoints=!!(seenBalance?.uid===balanceUID&&actualBalance!==null&&actualBalance>seenBalance.points);
+const pendingGain=seenBalance?.uid===balanceUID&&actualBalance!==null?Math.max(0,actualBalance-seenBalance.points):0;
+const pendingPoints=pendingGain>0;
 const visibleUnlock=unlockMoment?.uid===balanceUID&&rewardsVisible?unlockMoment:null;
 function viewUnlocked(id){setUnlockMoment(null);setTab('premios');window.requestAnimationFrame(()=>document.getElementById('reward-'+id)?.scrollIntoView({behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'}))}
 const showError=x=>{setError(clubError(x));setNotice('')};const showNotice=x=>{setNotice(x);setError('')};
-useEffect(()=>{if(!auth||isDemo){setLoading(false);return}const unsub=auth.onAuthStateChanged(u=>{setUser(u);setUnlockMoment(null);setProfileFresh(false);setTab(new URLSearchParams(location.search).get('tab')==='reservas'?'reservas':'premios');setProfile(null);setProfileStatus(u?'cargando':'sin sesión');setLoading(false);setAdmin(false);setAdminStatus('comprobando');setClients([]);setVisits([]);setClientRequests([]);setAdminRequests([]);setClientVoids([]);setAdminVisits([]);setAdminVoids([]);setVoidTarget(null);setVoidReason('');setRewardToConfirm(null)});return unsub},[isDemo]);
+useEffect(()=>{if(!auth||isDemo){setLoading(false);return}const unsub=auth.onAuthStateChanged(u=>{setUser(u);setUnlockMoment(null);setAnimatedPoints(null);setCelebration(null);setProfileFresh(false);setTab(new URLSearchParams(location.search).get('tab')==='reservas'?'reservas':'premios');setProfile(null);setProfileStatus(u?'cargando':'sin sesión');setLoading(false);setAdmin(false);setAdminStatus('comprobando');setClients([]);setVisits([]);setClientRequests([]);setAdminRequests([]);setClientVoids([]);setAdminVisits([]);setAdminVoids([]);setVoidTarget(null);setVoidReason('');setRewardToConfirm(null)});return unsub},[isDemo]);
 useEffect(()=>{if(!db||!user)return;setAdminStatus('comprobando');setProfileStatus('cargando');const ref=db.collection('users').doc(user.uid);
 // Crear un perfil nuevo dentro de una transacción evita borrar puntos acreditados simultáneamente.
 let subscribed=true,initialRoleResolved=false;
@@ -1243,15 +1289,19 @@ async function savePhone(){
  }catch(error){setPhoneError(clubError(error,'No pudimos guardar tu número. Inténtalo de nuevo.'))}
  finally{setBusy(false)}
 }
+function addDemoVisit(item){
+ const createdAt=new Date();
+ setDemoClientState(c=>({...c,points:c.points+item.points,visits:c.visits+1}));
+ setDemoVisitsState(rows=>[{id:'demo-'+createdAt.getTime(),serviceId:item.id,serviceName:item.name,points:item.points,
+  redemptionCount:demoClientState.redemptionCount??0,createdAt:{toDate:()=>createdAt}},...rows]);
+}
 async function addVisit(){
 const target=activeClient;const item=SERVICES.find(s=>s.id===service);
 if(!target||!item)return showError('Selecciona una clienta y un servicio.');
 setBusy(true);setError('');
 try{
   if(isDemo){
-    const createdAt=new Date();
-    setDemoClientState(c=>({...c,points:c.points+item.points,visits:c.visits+1}));
-    setDemoVisitsState(rows=>[{id:'demo-'+createdAt.getTime(),serviceName:item.name,points:item.points,redemptionCount:demoClientState.redemptionCount??0,createdAt:{toDate:()=>createdAt}},...rows]);
+    addDemoVisit(item);
     showNotice('Simulación: '+item.name+' registrado. +'+item.points+' puntos.');
     return;
   }
@@ -1385,7 +1435,7 @@ function rewardsView(){
     e('div',{className:'pointsCard'+(celebration?' pointsCelebrating':'')+(near?' goalNear':'')+(completed?' goalComplete':'')},
       e('div',{className:'pointsRow'},e('div',null,e('div',{className:'eyebrow balanceEyebrow'},(current?.displayName||user?.displayName||'Clienta').trim().split(/\s+/)[0]+', has acumulado'),e('div',{className:'points'},pointsReady?totalShown.toLocaleString('es-PE'):'…',' ',e('span',null,'puntos'))),e('span',{className:'monasCoin coinBalance','aria-hidden':true},'M')),
       pointsReady?e('p',{className:'tiny'},availablePoints+' puntos disponibles · '+reservedPoints+' reservados'):null,
-      celebration?e('div',{className:'pointsBurst mascotBurst',role:'status'},e('img',{src:'./images/monita-gioconda.webp',className:'mascotCelebrate',alt:'',width:99,height:170}),e('div',{className:'mascotMessage'},e('strong',null,(celebration.first?'':'+' )+celebration.gain+' puntos ✨'),e('span',null,celebration.first?'¡Estos son tus puntos acumulados!':celebration.name?(celebration.complete?'¡Desbloqueaste '+celebration.name+'!':'¡Estás a punto de desbloquear '+celebration.name+'!'):'¡Has recibido nuevos puntitos!')),e('div',{className:'sparkles','aria-hidden':true},[0,1,2,3,4,5].map(i=>e('i',{key:i,style:{'--i':i}},i%2?'✦':'★')))):null,
+      celebration?e('div',{className:'pointsBurst mascotBurst',role:'status'},e('img',{src:'./images/monita-gioconda.webp',className:'mascotCelebrate',alt:'',width:99,height:170}),e('div',{className:'mascotMessage'},e('strong',null,'¡Ganaste '+celebration.gain+' puntos!'),e('span',null,celebration.name?(celebration.complete?'¡Desbloqueaste '+celebration.name+'!':'¡Estás a punto de desbloquear '+celebration.name+'!'):null)),e('div',{className:'sparkles','aria-hidden':true},[0,1,2,3,4,5].map(i=>e('i',{key:i,style:{'--i':i}},i%2?'✦':'★')))):null,
       remainingRewards.length?e(React.Fragment,null,
       e('div',{className:'goalHeader'},e('div',{className:'goalThumb'},e(RewardPhoto,{key:goal.id,id:goal.id,alt:'',kind:'thumb',eager:true})),e('div',{className:'goalCopy'},e('div',{className:'eyebrow'},completed?'¡Meta alcanzada!':near?'¡Estás muy cerca!':'Tu próxima recompensa'),e('strong',null,goal.name),e('span',{className:'goalRemaining'},pointsReady?(completed?'¡Ya puedes solicitar tu premio!':'Te faltan '+remaining.toLocaleString('es-PE')+' puntos'):'Cargando tu progreso…')),e('span',{className:'goalPercent'},pointsReady?pct+'%':'…')),
       e('div',{className:'goalMeter'+(completed?' goalMeterFull':'')+(celebration&&!celebration.complete?' coinReceiving':''),role:'progressbar','aria-label':'Progreso hacia '+goal.name,'aria-valuemin':0,'aria-valuemax':goal.points,'aria-valuenow':Math.min(goal.points,shown),'aria-valuetext':pointsReady?pct+'% completado':'Cargando'},
@@ -1395,7 +1445,7 @@ function rewardsView(){
       ),
       e('div',{className:'goalFooter'},completed?e('strong',null,'🎉 ¡Lo lograste!'):null,pointsReady?e('button',{className:'goalLink',onClick:goToPrize},completed?'Ver mi premio →':'Ver recompensa →'):null)):e('p',{className:'tiny'},'Tus solicitudes están pendientes de confirmación.'),
       allUnlocked&&!reservedPoints&&(!celebration||celebration.complete)?e('p',{className:'tiny goalAll'},'¡Tienes puntos suficientes para todos los premios! Elige tu favorito.'):null,
-      isDemo?e(React.Fragment,null,e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>setDemoClientState(c=>({...c,points:c.points+30}))},'Prueba: recibir +30 puntos'),activeReward?e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>setDemoClientState(c=>({...c,points:reservedPoints+activeReward.points}))},'Prueba: desbloquear próximo premio'):null):null
+      isDemo?e(React.Fragment,null,e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>addDemoVisit({id:'pestanas-1x1',name:'Pestañas 1x1',points:30})},'Prueba: recibir +30 puntos'),activeReward?e('button',{className:'button secondary demoPointButton',disabled:!!celebration,onClick:()=>addDemoVisit({name:'Visita de prueba',points:activeReward.points-availablePoints})},'Prueba: desbloquear próximo premio'):null):null
     ),
     e('div',{className:'sectionTitle'},e('div',null,e('h2',null,'Elige tu recompensa'),e('p',null,'Los premios se desbloquean con tus puntos.'))),
     e('div',{className:'grid'},REWARDS.map(rewardCard)),e('p',{className:'rewardPhotoNote'},'Imágenes referenciales de los servicios.'),
@@ -1576,13 +1626,15 @@ isDemo&&demoEntered?e('div',{className:'notice'},'Modo demostración · Ingreso 
 (!isDemo&&!user)||(isDemo&&!demoEntered)?e('div',{className:'panel login'},e('img',{className:'loginBrand',src:'../assets/img/logo_final.png',alt:'Manos Monas Home Studio'}),e('h1',null,'Bienvenida al Club Monas'),e('p',null,'Ingresa rápidamente con Google o Facebook. Al entrar, registra tu celular para identificarte y coordinar tus citas.'),e('div',{className:'stack',style:{maxWidth:310,margin:'25px auto'}},e('button',{className:'button full',type:'button',onClick:()=>login('google')},'✉ Continuar con Google'),e('button',{className:'button secondary full',type:'button',onClick:()=>login('facebook')},'ⓕ Continuar con Facebook')),isDemo?e('div',{className:'notice'},'Modo demostración: los botones solo abren una clienta ficticia. Para usar tu cuenta real, abre el enlace sin ?demo=1.'):null,error?e(ClubFeedback,{tone:'error',title:'Inicio de sesión',message:error,onDismiss:()=>setError('')}):null):e(React.Fragment,null,
 !isAdmin&&tab==='premios'?e(ClientPromoSwiper,{onExplore:()=>setTab('premios')}):null,
 error&&!voidTarget&&!rewardToConfirm?e(ClubFeedback,{tone:'error',title:'Revisa la operación',message:error,floating:true,onDismiss:()=>setError('')}):null,
-notice?e(ClubFeedback,{tone:'success',message:notice,floating:true,onDismiss:()=>setNotice('')}):null,
+canShowPoints&&tab!=='premios'&&pendingPoints?e(ClubFeedback,{tone:'success',title:'¡Ganaste '+pendingGain+' puntos!',floating:true,
+ message:e('button',{type:'button',className:'goalLink',onClick:()=>{setTab('premios');setNotice('')}},'Ver mis puntos →')}):
+ notice?e(ClubFeedback,{tone:'success',message:notice,floating:true,onDismiss:()=>setNotice('')}):null,
 photoBusy?e('div',{className:'photoSavingOverlay',role:'status','aria-live':'polite'},e('div',{className:'photoSavingCard'},e('span',{className:'photoSpinner','aria-hidden':true}),e('strong',null,'Guardando tu foto'),e('p',null,'Un momento, luego volverás a tu perfil.'))):null,
 e('main',{className:'tabEntrance',key:tab},tab==='premios'?rewardsView():tab==='perfil'?profileView():tab==='qr'&&isAdmin?e(ScanMemberQr,{clients:clientList,onClose:()=>setTab('admin'),onMatch:c=>{setTab('admin');setChosenClient(c.uid);setVoidTarget(null);setError('');setNotice('')}}):tab==='qr'&&!isAdmin&&balanceUID?e(MemberQr,{key:balanceUID,uid:balanceUID,name:current?.displayName||'Clienta',inline:true}):tab==='reservas'?e(BookingPanel,{key:(isDemo?'demo':user?.uid)+'-'+isAdmin,admin:isAdmin,demo:isDemo,uid:user?.uid,clients:clientList,demoRows:demoReservations,setDemoRows:setDemoReservations}):isAdmin&&tab==='admin'?adminView():null),
 e('nav',{className:'nav','aria-label':'Navegación'},isAdmin?navButton('admin','Jefa','⚙️'):null,navButton('premios','Premios','🎁'),navButton('reservas','Reservas','🗓️'),balanceUID?navButton('qr',isAdmin?'Escanear QR':'Mi QR',''):null,navButton('perfil','Perfil',''))),
 notificationsOpen&&(isDemo?demoEntered:!!user)?e(ClubDialog,{id:'club-notifications-title',title:'Notificaciones',variant:'notificationDialog',onDismiss:dismissNotifications},
  e('button',{type:'button',className:'notificationDialogClose','aria-label':'Cerrar notificaciones',onClick:dismissNotifications,autoFocus:true},'×'),
- e(ClubNotifications,{key:(user?.uid||'demo')+'-'+isAdmin,uid:user?.uid,demo:isDemo,admin:isAdmin,demoRequests:demoRequestsState,clientName:demoClientState.displayName,pointsProgress:availablePoints,pointsGoal:(celebration?.goalId?REWARDS.find(r=>r.id===celebration.goalId):null)||activeReward||remainingRewards[remainingRewards.length-1]||REWARDS[REWARDS.length-1],pointsReady})):null,
+ e(ClubNotifications,{key:(user?.uid||'demo')+'-'+isAdmin,uid:user?.uid,demo:isDemo,admin:isAdmin,demoRequests:demoRequestsState,clientName:demoClientState.displayName,visits:visibleVisits,voids:visibleClientVoids,pointsProgress:availablePoints,pointsGoal:(celebration?.goalId?REWARDS.find(r=>r.id===celebration.goalId):null)||activeReward||remainingRewards[remainingRewards.length-1]||REWARDS[REWARDS.length-1],pointsReady})):null,
 birthday.prompt&&!isAdmin&&!notificationsOpen?e(BirthdayInvite,{birthday}):null,
 visibleUnlock&&!birthday.prompt?e(UnlockMoment,{key:visibleUnlock.uid,moment:visibleUnlock,onClose:()=>setUnlockMoment(null),onView:viewUnlocked}):null,
 (phoneRequired||phoneEditing)?e(ClubDialog,{id:'phonePromptTitle',title:phoneRequired?'Completa tu perfil':'Actualizar celular',description:'Registra tu número para identificarte y coordinar tus citas. Tu correo seguirá sirviendo para ingresar rápidamente.',onDismiss:()=>{if(!phoneRequired)setPhoneEditing(false)}},
