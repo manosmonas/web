@@ -1,0 +1,52 @@
+name: Club Capacitor - APK Google
+on:
+  push:
+    branches: [feat/club-capacitor]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  google:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: puntos/capacitor-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Prepare native Google authentication
+        env:
+          CLUB_LIVE_AUTH: '1'
+        run: |
+          npm install --no-audit --no-fund
+          npm run prepareWeb
+          npm run androidInit
+          cp firebase-client/android.json android/app/google-services.json
+          printf '\next { rgcfaIncludeGoogle = true }\n' >> android/variables.gradle
+          npm run androidSync
+      - name: Build debug APK with Firebase
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew :app:processDebugGoogleServices :app:assembleDebug --no-daemon
+      - name: Verify signature and manifest
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/Manos-Monas-Club-Google-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs out/Manos-Monas-Club-Google-debug.apk | tee out/certificate.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging out/Manos-Monas-Club-Google-debug.apk > out/manifest.txt
+          cat out/certificate.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manos-monas-capacitor-google-debug
+          path: puntos/capacitor-app/out/
+          if-no-files-found: error
