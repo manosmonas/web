@@ -1,0 +1,13 @@
+{
+  "appId": "pe.manosmonas.club.android",
+  "appName": "Manos Monas Club",
+  "webDir": "www",
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": [
+        "google.com"
+      ]
+    }
+  }
+}

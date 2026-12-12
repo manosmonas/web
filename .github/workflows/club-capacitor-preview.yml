@@ -1,0 +1,40 @@
+name: Club Capacitor - APK piloto
+on:
+  push:
+    branches: [feat/club-capacitor]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: puntos/capacitor-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install and prepare
+        run: |
+          npm install --no-audit --no-fund
+          npm run prepareWeb
+          npm run androidInit
+          npm run androidSync
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manos-monas-capacitor-demo
+          path: puntos/capacitor-app/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
